@@ -4,3 +4,4 @@ numpy>=1.26
 pygame-ce>=2.5
 Pillow>=10.0
 pytest>=8.0
+# for tools/ship.py: pip install pyinstaller

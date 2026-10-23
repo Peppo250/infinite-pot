@@ -58,6 +58,7 @@ def build_vox() -> None:
         t = time.time()
         d = scenedef.load(sid)
         print(f"  diorama {sid}: {len(d['static']) // 3} triangles, {len(d['gated'])} gated meshes ({time.time() - t:.1f}s)")
+    scenedef.stamp_version()
 
 
 def main(args: list[str]) -> None:

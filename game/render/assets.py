@@ -7,7 +7,11 @@ from functools import lru_cache
 
 from PySide6.QtGui import QColor, QImage
 
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import sys
+
+FROZEN = bool(getattr(sys, "frozen", False))
+# In a packaged build the assets sit next to the executable (PyInstaller puts data in _MEIPASS).
+ROOT = getattr(sys, "_MEIPASS", None) or os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 GEN = os.path.join(ROOT, "assets", "gen")
 FONTS = os.path.join(ROOT, "assets", "fonts")
 AUDIO = os.path.join(ROOT, "assets", "audio")

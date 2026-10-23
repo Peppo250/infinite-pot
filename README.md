@@ -36,6 +36,17 @@ python tools/voxshot.py tavern 21.5 out.png    # render one place at an hour (of
 python tools/voxservice.py outdir              # each business tier mid-service
 ```
 
+## Share it
+
+```bash
+python tools/ship.py        # -> dist/InfinitePot-1.0-win64.zip (about 120 MB)
+```
+
+Bakes every diorama, builds `InfinitePot.exe` with PyInstaller and zips it with the assets and a README.
+Friends unzip it anywhere and double-click `InfinitePot.exe` (Windows 10/11, OpenGL 3.3). Saves go to
+`%APPDATA%\Infinite Pot`; errors are logged to `%LOCALAPPDATA%\InfinitePot\log.txt`.
+`InfinitePot.exe --selftest DIR` boots the game, starts a story and saves screenshots to DIR.
+
 ## How it plays
 
 **The day is a clock, and your body keeps it.** Mornings you plan: set your opening and closing hours, your price,

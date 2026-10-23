@@ -264,6 +264,14 @@ def scene(sid: str):
 
 
 def _source_hash() -> str:
+    from ..render import assets
+    if assets.FROZEN:
+        # No sources in a packaged build: use the version stamped when the dioramas were baked.
+        try:
+            with open(os.path.join(assets.GEN, "vox2", "VERSION"), encoding="utf-8") as fh:
+                return fh.read().strip()
+        except OSError:
+            return "frozen"
     here = os.path.dirname(__file__)
     h = hashlib.sha1()
     for name in sorted(os.listdir(here)):
@@ -275,10 +283,30 @@ def _source_hash() -> str:
 
 
 def cache_dir() -> str:
+    """Where baked dioramas are written. A packaged build may sit in a read-only folder, so it writes to
+    the user's local app data; the dioramas baked into the package are read from bundled_dir()."""
     from ..render import assets
-    d = os.path.join(assets.GEN, "vox2")
-    os.makedirs(d, exist_ok=True)
+    if assets.FROZEN:
+        base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
+        d = os.path.join(base, "InfinitePot", "cache", "vox2")
+    else:
+        d = os.path.join(assets.GEN, "vox2")
+    try:
+        os.makedirs(d, exist_ok=True)
+    except OSError:
+        pass
     return d
+
+
+def bundled_dir() -> str:
+    from ..render import assets
+    return os.path.join(assets.GEN, "vox2")
+
+
+def stamp_version() -> None:
+    """Record the source hash next to the baked meshes (read by packaged builds)."""
+    with open(os.path.join(bundled_dir(), "VERSION"), "w", encoding="utf-8") as fh:
+        fh.write(_source_hash())
 
 
 _LOADED: dict[str, dict] = {}
@@ -291,10 +319,15 @@ def load(sid: str) -> dict:
     _register()
     ver = _source_hash()
     path = os.path.join(cache_dir(), f"{sid}.npz")
+    bundled = os.path.join(bundled_dir(), f"{sid}.npz")
+    if not os.path.exists(path) and os.path.exists(bundled):
+        path_read = bundled
+    else:
+        path_read = path
     data = None
-    if os.path.exists(path):
+    if os.path.exists(path_read):
         try:
-            z = np.load(path, allow_pickle=False)
+            z = np.load(path_read, allow_pickle=False)
             meta = json.loads(str(z["meta"]))
             if meta.get("_ver") == ver:
                 gated = []
