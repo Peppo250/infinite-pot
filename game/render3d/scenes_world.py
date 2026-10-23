@@ -237,7 +237,8 @@ def hilltop() -> SceneBuilder:
     kit.tuft_scatter(b, 40, 46, SX, SZ, 0.05, seed=12)
     b.particles("fireflies", n=24, box=[30, g, 30, SX - 10, g + 20, SZ - 10])
     b.camera((SX * 0.55, g + 4, SZ * 0.6), 84)
-    b.meta["camera_title"] = {"target": [52, g + 12, 80], "zoom": 76}
+    # Title: the whole crest in view, the couple right of centre, room on the left for the menu.
+    b.meta["camera_title"] = {"target": [46, g + 4, 76], "zoom": 104}
     b.meta.update({"music": "romance", "view": "hilltop"})
     b.meta["fx"] = {"mist": 0.8, "dof": 0.35}
     return b

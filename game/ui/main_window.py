@@ -105,9 +105,10 @@ class MainWindow(QMainWindow):
         self.sv.set_scene("hilltop", lambda r: True, view="title")
         self.sv.actors = []
         # Two figures on Lantern Hill, watching the valley light up.
-        for key, sp in zip(("player_0", "clara"), self.sv.spots("crest")):
-            self.sv.place(key, sp)
-        self.sv.set_clock(18 * 60 + 20, 22, "Clear")
+        # Turned toward the camera (and a little toward each other), so the title shows faces, not backs.
+        for key, sp, ang, (dx, dz) in zip(("player_0", "clara"), self.sv.spots("crest"), (70.0, 20.0), ((-5, 3), (5, -4))):
+            self.sv.place(key, [sp[0] + dx, sp[1] + dz, ang] + list(sp[3:]))
+        self.sv.set_clock(18 * 60 + 5, 22, "Clear")
         self.sv.desat = 0.0
         self.title_screen.setGeometry(self.canvas.rect())
         self.title_screen.show()
@@ -128,7 +129,7 @@ class MainWindow(QMainWindow):
             return
         t = time.time() - self._title_t0
         # Dusk slides gently into night behind the menu.
-        self.sv.set_clock(18 * 60 + 20 + min(150, t * 1.0), 22, "Clear")
+        self.sv.set_clock(18 * 60 + 5 + min(60, t * 0.5), 22, "Clear")   # a long, slow golden hour
         audio.AUDIO.tick(0.033)
 
     def start_new(self, name: str, look: int, pronoun: str) -> None:
