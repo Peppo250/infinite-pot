@@ -36,3 +36,15 @@ def qapp():
     from game import audio
     audio.AUDIO.muted = True
     yield app
+
+
+@pytest.fixture(autouse=True)
+def _private_data_dir(tmp_path, monkeypatch):
+    """Never touch the player's real saves or settings from a test."""
+    try:
+        import game.ui.main_window as mw
+    except Exception:  # pragma: no cover - UI deps missing
+        return
+    d = tmp_path / "userdata"
+    (d / "saves").mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(mw, "data_dir", lambda: str(d))

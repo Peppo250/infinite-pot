@@ -97,7 +97,7 @@ class TitleScreen(QWidget):
         self.logo = Logo(self)
         self.menu = Panel(self)
         self.new_panel = Panel(self, title="A NEW LIFE IN OAKHAVEN")
-        self.version = label("v3 · a game about enough", 18, theme.DIM)
+        self.version = label("v4 · a game about enough", 18, theme.DIM)
         self.version.setParent(self)
         self._build_menu()
         self._build_new()
@@ -112,11 +112,14 @@ class TitleScreen(QWidget):
         b_new.clicked.connect(self.show_new)
         b_load = PixelButton("Load", "book")
         b_load.clicked.connect(self.win.open_load)
+        b_sand = PixelButton("Sandbox", "star")
+        b_sand.setToolTip("Jump to any stage of the game with any stats (for testing)")
+        b_sand.clicked.connect(self.win.open_sandbox)
         b_set = PixelButton("Settings", "gear")
         b_set.clicked.connect(self.win.open_settings)
         b_quit = PixelButton("Quit", "close")
         b_quit.clicked.connect(self.win.close)
-        for b in (self.btn_continue, b_new, b_load, b_set, b_quit):
+        for b in (self.btn_continue, b_new, b_load, b_sand, b_set, b_quit):
             lay.addWidget(b)
 
     def _build_new(self) -> None:
@@ -196,8 +199,8 @@ class TitleScreen(QWidget):
     def layout_children(self) -> None:
         W, H = self.width(), self.height()
         self.logo.setGeometry(0, int(H * 0.06), W, int(H * 0.36))
-        mw, mh = UI.px(360), UI.px(320)
-        self.menu.setGeometry(int(W * 0.07), int(H * 0.5), mw, mh)
+        mw, mh = UI.px(360), UI.px(372)
+        self.menu.setGeometry(int(W * 0.07), int(H * 0.47), mw, mh)
         self.menu.update_margins()
         nw, nh = int(min(W * 0.7, UI.px(900))), int(H * 0.78)
         self.new_panel.setGeometry((W - nw) // 2, (H - nh) // 2, nw, nh)

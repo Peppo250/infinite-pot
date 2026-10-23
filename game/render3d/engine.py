@@ -163,6 +163,10 @@ class Lighting:
     desat: float = 0.0
     sun_screen: tuple = (0.8, 0.8)
     sun_vis: float = 0.0
+    core: tuple = (-1e5, -1e5, 1e5, 1e5)   # diorama floor rect; beyond it the world blurs and hazes
+    haze_col: tuple = (0.7, 0.75, 0.85)
+    haze: float = 0.0
+    ring_blur: float = 0.0
 
 
 FINAL3D = """#version 330 core
@@ -177,7 +181,7 @@ uniform vec2 uRes;
 uniform float uTime;
 uniform float uExposure, uBloomStr, uRayStr, uDream, uDof, uFocusY, uFocusHalf, uTemp, uSat, uContrast, uVignette, uCA, uGrain;
 uniform vec3 uRayColor;
-uniform float uFade, uFlash, uDesat;
+uniform float uFade, uFlash, uDesat, uRingBlur;
 vec3 aces(vec3 x) { const float a = 2.51, b = 0.03, c = 2.43, d = 0.59, e = 0.14; return clamp((x*(a*x+b))/(x*(c*x+d)+e), 0.0, 1.0); }
 float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
 void main() {
@@ -187,7 +191,8 @@ void main() {
     vec3 col = vec3(texture(uScene, uv - ca).r, texture(uScene, uv).g, texture(uScene, uv + ca).b);
     vec3 blurred = texture(uSceneBlur, uv).rgb;
     float dy = abs(uv.y - uFocusY);
-    col = mix(col, blurred, smoothstep(uFocusHalf, uFocusHalf + 0.3, dy) * uDof);
+    float ring = texture(uScene, uv).a * uRingBlur;
+    col = mix(col, blurred, max(smoothstep(uFocusHalf, uFocusHalf + 0.3, dy) * uDof, ring));
     col += (texture(uBloom, uv).rgb * 0.65 + texture(uBloomWide, uv).rgb * 0.55) * uBloomStr;
     col += texture(uRays, uv).rgb * uRayStr * uRayColor;
     col *= uExposure;
@@ -349,6 +354,10 @@ class VoxelRenderer:
         _set(pm, "uSkyHorizon", tuple(lt.sky_horizon))
         _set(pm, "uTime", self.time)
         _set(pm, "uAlpha", 1.0)
+        _set(pm, "uCore", tuple(float(v) for v in lt.core))
+        _set(pm, "uHaze", tuple(lt.haze_col))
+        _set(pm, "uHazeAmt", float(lt.haze))
+        _set(pm, "uRingOn", 1.0)
         for it in items:
             if not it.visible or not it.mesh:
                 continue
@@ -420,7 +429,7 @@ class VoxelRenderer:
                 "uFocusY": lt.focus_y, "uFocusHalf": lt.focus_half, "uTemp": lt.temp, "uSat": lt.sat,
                 "uContrast": lt.contrast, "uVignette": lt.vignette, "uCA": lt.ca,
                 "uGrain": lt.grain if self.quality["grain"] else 0.0, "uFade": lt.fade, "uFlash": lt.flash,
-                "uDesat": lt.desat}
+                "uDesat": lt.desat, "uRingBlur": lt.ring_blur}
         for k, v in vals.items():
             if k in pf:
                 pf[k].value = v

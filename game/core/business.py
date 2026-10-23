@@ -9,7 +9,7 @@ import math
 import random
 from dataclasses import dataclass, field
 
-from . import config
+from . import config, health, jobs, upkeep
 from .state import GameState, LedgerLine, StaffMember
 
 
@@ -35,7 +35,8 @@ def upgrade_sum(gs: GameState, key: str) -> float:
 
 
 def seats(gs: GameState) -> int:
-    return int(tier_cfg(gs)["seats"] + upgrade_sum(gs, "seats"))
+    n = int(tier_cfg(gs)["seats"] + upgrade_sum(gs, "seats") + upkeep.project_sum(gs, "seats"))
+    return max(2, n - jobs.seats_lost(gs))   # nobody sits at a sticky table
 
 
 def price_range(gs: GameState) -> tuple[float, float]:
@@ -101,6 +102,9 @@ def traffic_multiplier(gs: GameState, hour: float, festival_mult: float = 1.0) -
     wmult = weather["traffic"]
     if owned(gs, "canopy") and wmult < 1.0:
         wmult = 1.0 - (1.0 - wmult) * 0.25
+    if wmult < 1.0:
+        # A gravel path means nobody wades through mud for soup.
+        wmult = 1.0 - (1.0 - wmult) * (1.0 - upkeep.project_sum(gs, "rain"))
     if gs.business.tier >= 3:
         # Indoors, weather hurts far less.
         wmult = 1.0 - (1.0 - wmult) * 0.4
@@ -117,9 +121,11 @@ def appeal_factors(gs: GameState, hour: float, helpers: list[str]) -> dict[str, 
     f["base"] = t["appeal"]
     f["reputation"] = 0.55 + 0.9 * (b.reputation / 100.0)
     f["decor"] = decor_factor(gs)
-    upg = upgrade_sum(gs, "appeal")
+    f["upkeep"] = upkeep.appeal_factor(gs)
+    f["jobs"] = jobs.appeal_factor(gs)
+    upg = upgrade_sum(gs, "appeal") + upkeep.project_sum(gs, "appeal")
     if hour >= 18.0:
-        upg += upgrade_sum(gs, "evening_appeal")
+        upg += upgrade_sum(gs, "evening_appeal") + upkeep.decor_sum(gs, "evening_appeal", "shop")
     f["upgrades"] = 1.0 + upg
     f["pot"] = 0.88 + 0.12 * (pot_warmth(gs) - 0.55) / 0.7
     rival = 1.0
@@ -135,7 +141,7 @@ def appeal_factors(gs: GameState, hour: float, helpers: list[str]) -> dict[str, 
         if rv.cookoff_result == "lost":
             rival -= 0.08
     f["rival"] = max(0.4, rival)
-    f["helpers"] = 1.0 + 0.07 * len(helpers)
+    f["helpers"] = 1.0 + 0.07 * len(helpers) + (0.18 if "victoria" in helpers else 0.0)
     f["regulars"] = 1.0 + min(0.25, b.regulars / 400.0)
     lo, hi = price_range(gs)
     gap = (b.price - fair_price(gs)) / max(0.5, hi - lo)
@@ -179,6 +185,8 @@ class ServiceSession:
     helpers: list[str] = field(default_factory=list)
     queue: list[int] = field(default_factory=list)  # counts by age in ticks
     dining: list[tuple[int, int]] = field(default_factory=list)  # (finish_minute, count)
+    busy: dict[str, float] = field(default_factory=dict)  # who -> minutes still away from serving (on a job)
+    dropin: dict = field(default_factory=dict)            # a friend who drops by to help: cid, start, end, arrived
     carry: float = 0.0
     hours_worked: float = 0.0
     served: int = 0
@@ -205,9 +213,10 @@ def throughput_per_hour(gs: GameState, session: ServiceSession, hour: float) -> 
     rate = 0.0
     skills: list[float] = []
     if session.player_working:
-        pr = sv["player_throughput"]
+        pr = sv["player_throughput"] * health.throughput_mult(gs)
         if gs.player.energy < sv["exhausted_energy"]:
             pr *= sv["exhausted_throughput_mult"]
+        pr *= max(0.0, 1.0 - session.busy.get("player", 0.0) / 15.0)   # off wiping a table, not serving
         rate += pr
         skills.append(0.55)
     for s in present_staff(gs):
@@ -217,12 +226,14 @@ def throughput_per_hour(gs: GameState, session: ServiceSession, hour: float) -> 
             r *= 1.0 + staff_trait(s, "evening_throughput")
         if s.morale < 30:
             r *= 0.8
+        r *= max(0.0, 1.0 - session.busy.get(s.uid, 0.0) / 15.0)
         rate += r
         skills.append(s.skill)
     for _ in session.helpers:
         rate += sv["partner_throughput"]
         skills.append(0.7)
-    rate *= 1.0 + upgrade_sum(gs, "throughput")
+    rate *= 1.0 + upgrade_sum(gs, "throughput") + upkeep.project_sum(gs, "throughput")
+    rate *= jobs.throughput_factor(gs)   # no clean bowls, no soup
     avg = sum(skills) / len(skills) if skills else 0.3
     return rate, avg
 
@@ -273,7 +284,7 @@ def service_tick(gs: GameState, session: ServiceSession, rng: random.Random) -> 
         to_serve -= take
         served += take
     # Anyone who has waited too long leaves.
-    patience = sv["patience_ticks"]
+    patience = sv["patience_ticks"] + (1 if "sarah" in session.helpers else 0)
     left = sum(session.queue[patience:])
     session.queue = session.queue[:patience]
     while session.queue and session.queue[-1] == 0:
@@ -292,10 +303,14 @@ def service_tick(gs: GameState, session: ServiceSession, rng: random.Random) -> 
         quality -= 0.1
     if not session.player_working:
         quality -= 0.08
+    elif health.sick(gs):
+        quality -= health.quality_penalty(gs)
     value = 0.55 + (fair_price(gs) - b.price) / max(0.5, hi - lo) * 1.1
     pressure = session.queue_len / max(1.0, cap)
     wait = 1.0 - clamp(pressure * 0.5, 0, 1)
     ambience = 0.3 + 0.35 * (b.decor / 100.0) + upgrade_sum(gs, "ambience")
+    ambience += upkeep.project_sum(gs, "ambience") + upkeep.decor_sum(gs, "ambience", "shop") - upkeep.ambience_penalty(gs)
+    ambience -= jobs.ambience_penalty(gs)
     from .clock import weather_ambience
     ambience += weather_ambience(gs.world.weather)
     if "clara" in session.helpers:
@@ -356,6 +371,7 @@ def service_tick(gs: GameState, session: ServiceSession, rng: random.Random) -> 
         n_staff = len(present_staff(gs))
         relief = 1.0 / (1.0 + sv["staff_energy_relief"] * n_staff + 0.15 * len(session.helpers))
         e = t["energy_per_hour"] * (0.6 + 0.5 * util) * relief * (1.0 + upgrade_sum(gs, "energy")) * dt
+        e *= health.energy_mult(gs, gs.world.weather)
         if session.hours_worked >= sv["overtime_after_hours"]:
             e *= sv["overtime_energy_mult"]
         gs.player.energy = max(0.0, gs.player.energy - e)
@@ -364,6 +380,10 @@ def service_tick(gs: GameState, session: ServiceSession, rng: random.Random) -> 
         if gs.player.energy <= 0.0:
             res.collapsed = True
 
+    for who in list(session.busy):
+        session.busy[who] = max(0.0, session.busy[who] - tick_min)
+        if session.busy[who] <= 0:
+            del session.busy[who]
     session.served += served
     session.turned_away += left
     session.revenue += revenue

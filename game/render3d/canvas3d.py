@@ -50,6 +50,9 @@ class _StageMixin:
         u, v = self._uv(ev.position().x(), ev.position().y())
         self.hovered.emit(u, v)
 
+    def wheelEvent(self, ev) -> None:
+        self.wheeled.emit(1 if ev.angleDelta().y() > 0 else -1)
+
     def _overlay(self, painter: QPainter) -> None:
         r = self.stage_rect()
         self.source.paint_overlay(painter, (r.x(), r.y(), r.width(), r.height()))
@@ -58,6 +61,7 @@ class _StageMixin:
 class VoxelCanvas(_StageMixin, QOpenGLWidget):
     clicked = Signal(float, float, object)
     hovered = Signal(float, float)
+    wheeled = Signal(int)
     gl_failed = Signal(str)
 
     def __init__(self, source: Any, parent: Optional[QWidget] = None) -> None:
@@ -74,6 +78,9 @@ class VoxelCanvas(_StageMixin, QOpenGLWidget):
         self._last = time.perf_counter()
         self._fbo = None
         self._fbo_id = -1
+        self._ov_tex = None
+        self._ov_prog = None
+        self._ov_vao = None
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.update)
         self.timer.start(16)
@@ -125,16 +132,66 @@ class VoxelCanvas(_StageMixin, QOpenGLWidget):
             traceback.print_exc()
             self.ok = False
             self.gl_failed.emit(str(e))
-        # Leave GL tidy for QPainter.
+        # The overlay (labels, emotes, floating text, badges) is drawn with Qt's raster painter into an image
+        # at full device resolution, then laid over the 3D view as a texture. Painting with QPainter straight
+        # onto the GL surface is unreliable here: text came out smeared or not at all.
+        try:
+            self._draw_overlay_texture(sr, dpr, (vx, vy, vw, vh))
+        except Exception:  # pragma: no cover - never let the overlay take the view down
+            import traceback
+            traceback.print_exc()
         f = self.context().extraFunctions()
         f.glBindVertexArray(0)
         f.glUseProgram(0)
-        ctx.disable(moderngl.DEPTH_TEST | moderngl.CULL_FACE)
-        painter = QPainter(self)
+
+    def _draw_overlay_texture(self, sr: QRect, dpr: float, vp: tuple) -> None:
+        vx, vy, vw, vh = vp
+        img = QImage(vw, vh, QImage.Format_RGBA8888_Premultiplied)
+        img.fill(0)
+        p = QPainter(img)
+        p.setRenderHint(QPainter.TextAntialiasing, True)
+        p.scale(dpr, dpr)
+        p.translate(-sr.x(), -sr.y())
         try:
-            self._overlay(painter)
+            self._overlay(p)
         finally:
-            painter.end()
+            p.end()
+        ctx = self.ctx
+        if self._ov_tex is None or self._ov_tex.size != (vw, vh):
+            if self._ov_tex is not None:
+                self._ov_tex.release()
+            self._ov_tex = ctx.texture((vw, vh), 4)
+            self._ov_tex.filter = (moderngl.NEAREST, moderngl.NEAREST)
+        self._ov_tex.write(bytes(img.constBits()))
+        if self._ov_prog is None:
+            self._ov_prog = ctx.program(vertex_shader=OVERLAY_VS, fragment_shader=OVERLAY_FS)
+            self._ov_vao = ctx.vertex_array(self._ov_prog, [])
+        self._fbo.use()
+        ctx.viewport = (vx, vy, vw, vh)
+        ctx.disable(moderngl.DEPTH_TEST | moderngl.CULL_FACE)
+        ctx.enable(moderngl.BLEND)
+        ctx.blend_func = (moderngl.ONE, moderngl.ONE_MINUS_SRC_ALPHA)
+        self._ov_tex.use(0)
+        self._ov_prog["uTex"].value = 0
+        self._ov_vao.render(moderngl.TRIANGLES, vertices=3)
+        ctx.disable(moderngl.BLEND)
+        ctx.blend_func = moderngl.DEFAULT_BLENDING
+
+
+OVERLAY_VS = """#version 330
+out vec2 vUV;
+void main() {
+    vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
+    vUV = vec2(p.x, 1.0 - p.y);
+    gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
+}
+"""
+OVERLAY_FS = """#version 330
+uniform sampler2D uTex;
+in vec2 vUV;
+out vec4 frag;
+void main() { frag = texture(uTex, vUV); }
+"""
 
 
 class OffscreenCanvas(_StageMixin, QWidget):
@@ -144,6 +201,7 @@ class OffscreenCanvas(_StageMixin, QWidget):
     is available at all the stage is a plain backdrop and the game remains playable."""
     clicked = Signal(float, float, object)
     hovered = Signal(float, float)
+    wheeled = Signal(int)
 
     def __init__(self, source: Any, parent: Optional[QWidget] = None, scale: float = 0.75, fps: int = 30) -> None:
         super().__init__(parent)
@@ -171,6 +229,11 @@ class OffscreenCanvas(_StageMixin, QWidget):
     def render_image(self, w: int, h: int, dt: float) -> Optional[QImage]:
         if not self.ok:
             return None
+        # Other standalone contexts (the portrait renderer) may be current: always draw in our own.
+        with self.ctx:
+            return self._render_image(w, h, dt)
+
+    def _render_image(self, w: int, h: int, dt: float) -> Optional[QImage]:
         if self._size != (w, h):
             if self._fbo:
                 self._fbo.release()

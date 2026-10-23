@@ -8,7 +8,7 @@ from PySide6.QtGui import QColor, QFontMetrics, QPainter
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
 
 from ..core import business as biz
-from ..core import clock, config, people
+from ..core import clock, config, health, people, upkeep
 from ..core.game import LOCATIONS
 from ..content import characters as chars
 from . import theme
@@ -98,15 +98,20 @@ class PersonChip(QWidget):
         p.setRenderHint(QPainter.SmoothPixmapTransform, True)
         p.drawImage(QRect(UI.px(6), UI.px(4), sz, sz), img)
         x = UI.px(12) + sz
-        p.setFont(body_font(25))
+        right = self.width() - (UI.px(56) if b.met else UI.px(8))
+        tw = max(10, right - x)
+        f1 = body_font(25)
+        p.setFont(f1)
         p.setPen(QColor(c.accent))
-        p.drawText(QRect(x, UI.px(4), self.width() - x, self.height() // 2), Qt.AlignLeft | Qt.AlignVCenter, c.name)
-        p.setFont(body_font(19))
+        p.drawText(QRect(x, UI.px(4), tw, self.height() // 2), Qt.AlignLeft | Qt.AlignVCenter,
+                   QFontMetrics(f1).elidedText(c.name, Qt.ElideRight, tw))
+        f2 = body_font(19)
+        p.setFont(f2)
         p.setPen(theme.MUTED)
         stage = b.stage if b.met else "Stranger"
         mood = f" · {b.mood.lower()}" if b.met else ""
-        p.drawText(QRect(x, self.height() // 2 - UI.px(2), self.width() - x, self.height() // 2), Qt.AlignLeft | Qt.AlignVCenter,
-                   f"{c.role} · {stage}{mood}")
+        p.drawText(QRect(x, self.height() // 2 - UI.px(2), tw, self.height() // 2), Qt.AlignLeft | Qt.AlignVCenter,
+                   QFontMetrics(f2).elidedText(f"{stage}{mood} · {c.role}", Qt.ElideRight, tw))
         # Affection heart.
         if b.met:
             aff = people.level(s, self.cid)
@@ -188,6 +193,13 @@ class SidePanel(Panel):
             self._note(f"{uf['name']} in {uf['start'] - game.day} days.", theme.MUTED)
         if w.climate != "Steady Times":
             self._note(f"{w.climate}: {config.section('climates')[w.climate]['text']}", theme.SKY, 20)
+        if health.sick(s):
+            self._note(f"<b>You're sick</b> ({s.player.sick_cause or 'a chill'}): {s.player.sick_days} more "
+                       f"day{'s' if s.player.sick_days > 1 else ''}. You serve slower, tire faster and the soup suffers. "
+                       f"A day off in a warm bed is the quickest cure; the herbalist on Market Row sells a tonic.", theme.BAD, 21)
+        elif health.sleeps_outdoors(s) and w.tomorrow_weather in ("Rain", "Storm", "Snow"):
+            self._note(f"{w.tomorrow_weather} tonight. Sleeping out on the cot, you could catch a chill. "
+                       f"A tarp helps; a real bed helps more.", theme.SKY, 20)
         # Commitments.
         appts = [a for a in s.appointments if a.status == "pending" and a.day == game.day]
         proms = [p for p in s.promises if p.status == "pending" and p.due_day == game.day]
@@ -264,6 +276,7 @@ class SidePanel(Panel):
         self.scroll.add(hrow(minus, price_lb, plus))
         upd_price()
         self._note("Cheaper bowls bring more people and goodwill. Dearer ones earn more per bowl, until the queue thins.", theme.DIM, 19)
+        self._upkeep_section(game, morning=True)
         self.scroll.stretch()
         # Footer: how to spend the day.
         self._btn("Open the shop", "shop", "Work the pot today", lambda: self.ctrl.start_day("work"), accent=True, footer=True)
@@ -272,14 +285,49 @@ class SidePanel(Panel):
             self._btn("Let the staff run it", "key", "Earn without you; the day is yours", lambda: self.ctrl.start_day("delegate"),
                       enabled=ok, reason=why, footer=True)
         self._btn("Take the day off", "moon", "Shutters down. Rest, see people.", lambda: self.ctrl.start_day("off"), footer=True)
+        self._icon_row(game)
+
+    def _icon_row(self, game) -> None:
         row = hrow(IconButton("bank", "Business & bank (B)"), IconButton("home", "Home & life (H)"), IconButton("book", "Journal (J)"),
-                   IconButton("save", "Save"), "stretch")
+                   IconButton("brush", "Decor & arranging (E)"), IconButton("save", "Save"), "stretch")
         btns = row.findChildren(IconButton)
         btns[0].clicked.connect(lambda: self.ctrl.open_modal("business"))
         btns[1].clicked.connect(lambda: self.ctrl.open_modal("home"))
         btns[2].clicked.connect(lambda: self.ctrl.open_modal("journal"))
-        btns[3].clicked.connect(lambda: self.ctrl.open_modal("save"))
+        btns[3].clicked.connect(lambda: self.ctrl.open_modal("decor", tab=0 if game.at_business() or game.location == "shop" else 1))
+        btns[4].clicked.connect(lambda: self.ctrl.open_modal("save"))
         self.flay.addWidget(row)
+
+    def _upkeep_section(self, game, morning: bool = False) -> None:
+        """Tidying jobs and one-off projects, when you're standing at your business."""
+        acts = game.upkeep_actions()
+        if game.can_arrange() and not self.ctrl.map_open:
+            self._section("THE PLACE")
+            self._btn("Arrange the space", "hands", "Move fittings, furniture and decor anywhere (E)", self.ctrl.start_arrange)
+        if not acts:
+            if game.at_business():
+                self._note("Swept, scrubbed and in good repair. It shows.", theme.GOOD, 20)
+            return
+        from ..core import jobs as J
+        clean = upkeep.cleanliness(game.s) * J.appeal_factor(game.s)
+        mood = "spotless" if clean > 0.98 else "tidy enough" if clean > 0.75 else "getting scruffy" if clean > 0.5 else "a mess"
+        self._section("KEEPING THE PLACE")
+        self._note(f"The place looks {mood}. Click any mess in the scene to deal with it, or clean up everything at once. "
+                   + ("Every job pushes your opening time back." if morning else "Whatever's left is still there in the morning, worse."),
+                   theme.DIM, 19)
+        for a in acts:
+            parts = []
+            if a.minutes:
+                parts.append(f"{a.minutes // 60}h{a.minutes % 60:02d}" if a.minutes >= 60 else f"{a.minutes} min")
+            if a.energy:
+                parts.append(f"−{abs(a.energy):.0f} energy")
+            if a.cash:
+                parts.append(f"−${abs(a.cash):.0f}")
+            sub = " · ".join(parts) + ("  ·  " + a.desc if a.aid == "cleanup" else "")
+            self._btn(a.label, a.icon or "broom", sub, lambda _=False, aid=a.aid: self.ctrl.upkeep_action(aid),
+                      enabled=a.enabled, reason=a.reason)
+        if any(a.aid.startswith("project:") for a in acts):
+            self._note("Projects stay done: they make the place better for good.", theme.DIM, 18)
 
     def _energy_estimate(self, game, hours: float) -> float:
         s = game.s
@@ -287,12 +335,14 @@ class SidePanel(Panel):
         n = len(biz.present_staff(s))
         relief = 1.0 / (1.0 + config.section("service")["staff_energy_relief"] * n)
         e = 0.0
+        mult = health.energy_mult(s, s.world.weather)
         for h in range(int(hours * 4)):
-            rate = t["energy_per_hour"] * 0.95 * relief * (1.0 + biz.upgrade_sum(s, "energy")) * 0.25
+            rate = t["energy_per_hour"] * 0.95 * relief * (1.0 + biz.upgrade_sum(s, "energy")) * 0.25 * mult
             if h / 4 >= 8:
                 rate *= 1.5
             e += rate
-        slow = max(0.0, self.sliders["open"].value - 7.0) * 3.0 if self.sliders else 0.0
+        e += biz.chore_hours(s) * config.section("service")["chore_energy_per_hour"] * mult
+        slow = max(0.0, self.sliders["open"].value - max(7.0, game.hour)) * 3.0 if self.sliders else 0.0
         return min(100.0, s.player.energy + slow) - e
 
     def plan(self) -> tuple[float, float]:
@@ -335,13 +385,46 @@ class SidePanel(Panel):
             b_.clicked.connect(lambda _=False, dd=d: setp(dd))
         self.scroll.add(hrow(m_, lb, p_))
         setp(0)
+        self._section("JOBS IN THE PLACE")
+        self.jobs_box = QWidget()
+        self.jobs_box.setAttribute(Qt.WA_TranslucentBackground)
+        self.jobs_lay = QVBoxLayout(self.jobs_box)
+        self.jobs_lay.setContentsMargins(0, 0, 0, 0)
+        self.jobs_lay.setSpacing(UI.px(4))
+        self.scroll.add(self.jobs_box)
+        self._fill_jobs(game)
         self.scroll.stretch()
         self._btn("Close up now", "moon", "End service early", self.ctrl.close_early, footer=True)
         self._btn("Skip to closing", "faster", "Let the hours pass", self.ctrl.skip_service, footer=True)
 
+    def _fill_jobs(self, game) -> None:
+        from ..core import jobs as J
+        from .widgets import _clear_layout
+        _clear_layout(self.jobs_lay)
+        js = game.s.business.jobs
+        if not js:
+            self.jobs_lay.addWidget(label("All clear. Spills, crumbs and dirty bowls turn up here as you serve.", 19, theme.DIM))
+            return
+        for j in js[:8]:
+            if j.who:
+                who = "you" if j.who == "player" else next((m.name for m in game.s.business.staff if m.uid == j.who),
+                                                            chars.get(j.who).name if j.who in chars.CHARACTERS else "someone")
+                self.jobs_lay.addWidget(label(f"• {J.label(j)}: {who} {'are' if who == 'you' else 'is'} on it", 19, theme.GOOD))
+                continue
+            b = PixelButton(J.label(j), "broom", f"{J.minutes(j)} min · click it in the scene, or here", size=21, height=44)
+            b.clicked.connect(lambda _=False, uid=j.uid: self.ctrl.handle_job(uid))
+            self.jobs_lay.addWidget(b)
+        if len(js) > 8:
+            self.jobs_lay.addWidget(label(f"…and {len(js) - 8} more", 19, theme.DIM))
+
     def update_service(self, game) -> None:
         if self.mode != "service" or not game.session:
             return
+        if getattr(self, "jobs_lay", None) is not None:
+            try:
+                self._fill_jobs(game)
+            except RuntimeError:
+                self.jobs_lay = None
         se = game.session
         led = game.s.ledger
         vals = {"served": f"{se.served}", "away": f"{se.turned_away}", "takings": f"${se.revenue + se.tips:,.2f}",
@@ -392,6 +475,11 @@ class SidePanel(Panel):
         late = game.hour >= 23
         if late:
             self._note("It's late. Tomorrow is already coming.", theme.BAD, 21)
+        if game.at_business() or game.location == "home":
+            self._upkeep_section(game)
+        if health.sick(s):
+            self._note(f"You're sick: {s.player.sick_days} more day{'s' if s.player.sick_days > 1 else ''}. Rest somewhere warm.",
+                       theme.BAD, 20)
         self.scroll.stretch()
         self._btn("Travel…", "map", "20 minutes between places", self.ctrl.open_map, footer=True)
         sleep = next((a for a in acts if a.aid == "sleep"), None)
@@ -399,14 +487,26 @@ class SidePanel(Panel):
             self._btn(sleep.label, "zzz", sleep.desc, self.ctrl.sleep, accent=late or game.s.player.energy < 20, footer=True)
         else:
             self._btn("Head home to sleep", "zzz", "Travel home and end the day", self.ctrl.go_home_and_sleep, footer=True)
-        row = hrow(IconButton("bank", "Business & bank (B)"), IconButton("home", "Home & life (H)"), IconButton("book", "Journal (J)"),
-                   IconButton("save", "Save"), "stretch")
-        btns = row.findChildren(IconButton)
-        btns[0].clicked.connect(lambda: self.ctrl.open_modal("business"))
-        btns[1].clicked.connect(lambda: self.ctrl.open_modal("home"))
-        btns[2].clicked.connect(lambda: self.ctrl.open_modal("journal"))
-        btns[3].clicked.connect(lambda: self.ctrl.open_modal("save"))
-        self.flay.addWidget(row)
+        self._icon_row(game)
+
+    # ------------------------------------------------------------ arranging
+    def show_arrange(self, game) -> None:
+        self.mode = "arrange"
+        sv = self.ctrl.sv
+        self._reset("ARRANGING", "Make it yours")
+        self._note("<b>Click</b> a piece to pick it up, move the mouse to carry it, <b>click</b> again to set it down. "
+                   "<b>R</b>, right-click or the mouse wheel turns it. <b>Esc</b> puts it back.", theme.CREAM, 21)
+        self._note("Keep the door, the queue and the places people work clear. Gold means it fits; red means it doesn't.",
+                   theme.DIM, 19)
+        self._section("IN THIS ROOM")
+        for p in sorted(sv.placed, key=lambda p: p["m"]["info"].get("label", "")):
+            label_ = p["m"]["info"].get("label", p["key"])
+            self._btn(label_, "hands", "Pick it up", lambda _=False, k=p["key"]: sv.arrange_pick(k))
+        self.scroll.stretch()
+        self._btn("Decor shop", "brush", "Buy more pieces", lambda: self.ctrl.open_modal(
+            "decor", tab=0 if game.at_business() else 1), footer=True)
+        self._btn("Put everything back", "left", "Reset this room to how it started", self.ctrl.reset_arrange, footer=True)
+        self._btn("Done", "check", "Keep this layout (Enter)", self.ctrl.end_arrange, accent=True, footer=True)
 
     # ------------------------------------------------------------ person
     def show_person(self, game, cid: str) -> None:

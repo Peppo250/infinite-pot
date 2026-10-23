@@ -15,7 +15,7 @@ import moderngl  # noqa: E402
 from PIL import Image  # noqa: E402
 
 from game.render.timeofday import compute  # noqa: E402
-from game.render3d import lighting, scenedef  # noqa: E402
+from game.render3d import layout, lighting, scenedef  # noqa: E402
 from game.render3d.engine import DrawItem, IsoCamera, VoxelRenderer  # noqa: E402
 from game.render3d.rig import RigCache, draw_items, pose  # noqa: E402
 
@@ -31,7 +31,15 @@ def main() -> None:
     sc = scenedef.load(sid)
     print("load", round(time.time() - t0, 2), "s  verts", len(sc["static"]))
     meta = sc["meta"]
+    env = compute(hour * 60, 10, weather, meta["ambient"].get("interior", False))
     items = [DrawItem(r.upload(sc["static"])), DrawItem(r.upload(sc["shadow"]), visible=False)]
+    if len(sc.get("ring", [])):
+        items.append(DrawItem(r.upload(sc["ring"]), shadow=False))
+    if len(sc.get("ring_glow", [])):
+        items.append(DrawItem(r.upload(sc["ring_glow"]), shadow=False, emit_scale=lighting.gate("night", env)))
+    for m in sc.get("movables", []):
+        if not m["info"].get("requires") or os.environ.get("VOX_ALL"):
+            items.append(DrawItem(r.upload(m["mesh"]), model=layout.model(m["info"], layout.default_pos(m["info"]))))
     env = compute(hour * 60, 10, weather, meta["ambient"].get("interior", False))
     for gg in sc["gated"]:
         req = gg["requires"]
@@ -39,6 +47,8 @@ def main() -> None:
         it = DrawItem(r.upload(gg["mesh"]))
         if lay == "night":
             it.emit_scale = lighting.gate("night", env)
+        if any(k in req for k in ("mess", "project", "not_project", "furniture", "not_furniture", "upgrade"))                 and not os.environ.get("VOX_ALL") and "not_project" not in req and "mess" not in req:
+            continue
         items.append(it)
     cache = RigCache(r)
     spots = []

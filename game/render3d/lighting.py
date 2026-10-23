@@ -157,4 +157,21 @@ def build(env: Env, meta: dict, day: int, t: float, cam: IsoCamera, aspect: floa
     lt.focus_y = fx.get("focus_y", 0.5)
     lt.focus_half = fx.get("focus_half", 0.28)
     lt.rim = 0.0
+    # Beyond the diorama the world softens: hazed toward the horizon and blurred in the post pass.
+    sx, _, sz = meta.get("size", (100, 50, 100))
+    lt.core = (0.0, 0.0, float(sx), float(sz))
+    hz = tuple(0.75 * horizon[i] + 0.25 * fog[i] for i in range(3))
+    lt.haze_col = tuple(c * (0.9 if not interior else 0.8) for c in hz)
+    lt.haze = 0.9
+    lt.ring_blur = float(fx.get("ring_blur", 0.85))
+    if meta.get("backdrop"):
+        # A place shown as a model on a table (the map): the room around it is dark and warm.
+        bd = _lin(_hex(meta["backdrop"]))
+        lt.sky_top = tuple(c * 0.7 for c in bd)
+        lt.sky_horizon = tuple(c * 1.25 for c in bd)
+        lt.sky_bottom = bd
+        lt.haze_col = bd
+        lt.stars = 0.0
+        lt.rays = 0.0
+        lt.sun_vis = 0.0
     return lt

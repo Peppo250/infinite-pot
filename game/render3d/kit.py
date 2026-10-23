@@ -44,6 +44,11 @@ def interior(b: SceneBuilder, wall_h: int = 40, floor=None, lower=None, upper=No
             v.box(x, g, t, x + 2, wall_h, t + 1, bm)
         for z in range(14, SZ, 22):
             v.box(t, g, z, t + 1, wall_h, z + 2, bm)
+    # The cut-away front walls still stand a hand high, so the room reads as a building sliced open.
+    v.box(SX - t, g, 0, SX, g + 3, SZ, lower)
+    v.box(0, g, SZ - t, SX, g + 3, SZ, lower)
+    v.box(SX - t, g + 3, 0, SX, g + 4, SZ, vox.flat("#4a3020", 3))
+    v.box(0, g + 3, SZ - t, SX, g + 4, SZ, vox.flat("#4a3020", 3))
     # Shadow-only: front walls and roof, so light enters only through openings.
     b.shadow_box(0, wall_h, 0, SX, wall_h + 2, SZ)
     b.shadow_box(SX - t, g, 0, SX, wall_h, SZ)

@@ -265,7 +265,8 @@ class Meter(QWidget):
         x = isz + UI.px(6)
         bh = UI.px(14)
         by = (self.height() - bh) // 2
-        bw = self.width() - x - UI.px(2)
+        nw = UI.px(38)                       # the number sits beside the bar, not on top of it
+        bw = max(UI.px(30), self.width() - x - nw - UI.px(6))
         r = QRect(int(x), by, bw, bh)
         SKIN.nine(p, r, "meter", 2, scale=max(1, SKIN.scale - 1))
         frac = max(0.0, min(1.0, self.shown / self.maximum))
@@ -283,13 +284,14 @@ class Meter(QWidget):
             fc = QColor(self.flash_col)
             fc.setAlpha(int(160 * self.flash))
             p.fillRect(inner, fc)
-        f = body_font(20)
+        f = body_font(26)
         p.setFont(f)
         txt = self.label or self.fmt.format(self.value)
-        p.setPen(QColor(20, 12, 16, 200))
-        p.drawText(r.translated(1, 1), Qt.AlignCenter, txt)
-        p.setPen(theme.CREAM)
-        p.drawText(r, Qt.AlignCenter, txt)
+        nr = QRect(r.right() + UI.px(6), 0, self.width() - r.right() - UI.px(6), self.height())
+        p.setPen(QColor(10, 6, 10, 220))
+        p.drawText(nr.translated(1, 1), Qt.AlignLeft | Qt.AlignVCenter, txt)
+        p.setPen(theme.CREAM if not (self.warn_below >= 0 and self.value < self.warn_below) else theme.BAD)
+        p.drawText(nr, Qt.AlignLeft | Qt.AlignVCenter, txt)
         p.end()
 
 
@@ -490,7 +492,7 @@ class IconText(QWidget):
 
 
 class PortraitView(QWidget):
-    """Draws a 64x64 portrait scaled crisply, with an optional soft vignette frame."""
+    """Draws a voxel portrait to fit, with an optional soft vignette frame."""
 
     def __init__(self, key: str = "", expr: str = "neutral", parent=None, frame: bool = True) -> None:
         super().__init__(parent)
@@ -512,9 +514,8 @@ class PortraitView(QWidget):
             return
         p = QPainter(self)
         p.setRenderHint(QPainter.SmoothPixmapTransform, True)
-        s = min(self.width(), self.height())
-        scale = max(1, int(s / 64))
-        sz = 64 * scale
+        # Portraits are smooth renders now, not 64px pixel art: fill the space instead of snapping to 64s.
+        sz = min(self.width(), self.height())
         x = (self.width() - sz) // 2
         y = self.height() - sz + int(self.bob)
         if self.frame:

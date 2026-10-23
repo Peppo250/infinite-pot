@@ -37,9 +37,10 @@ two hundred years. The pot may be a shard of it; the game never says. Places you
 
 ### 1.5 Arc
 A life of up to 120 days (four 30-day seasons). You start with **$60**, 90 energy, Hearth 45, standing 25, a
-borrowed handcart and a cot behind it. You can retire from **day 50**. In the middle game the town opens up
-(friends, romance, staff, the cottage). Late in the game **Chef Sebastian** arrives and tests whether you're still
-whole.
+borrowed handcart, a cot behind it, and a pitch that is overgrown and littered. The early game is physical: a day
+at the pot empties you, the weeds need pulling, and a wet night on the cot can lay you up with a fever. You can
+retire from **day 50**. In the middle game the town opens up (friends, romance, staff, the cottage) and the places
+become yours to arrange. Late in the game **Chef Sebastian** arrives and tests whether you're still whole.
 
 ---
 
@@ -55,11 +56,13 @@ whole.
 - **Clock**: you wake at 06:00. You can open from 07:00 and close by 23:00 (default 08:00–17:00). Bedtime is
   midnight, with a hard stop at 02:00.
 - **Morning**: set the opening and closing hours (the cost in energy and free time is shown before you commit),
-  set the price per bowl against Oakhaven's *fair price*, hire and fire staff, buy fittings, borrow or repay. Or
+  set the price per bowl against Oakhaven's *fair price*, hire and fire staff, buy fittings, borrow or repay. If
+  you slept at the cart, you can tidy the pitch or do a project first (each job pushes your opening time back). Or
   take the day off, or (with skilled staff) let them run it without you.
 - **Service**: simulated in 15-minute ticks that you watch at pause/1×/2×/4×. Customers walk in, queue, sit, eat,
   pay and leave. You can close early or skip to closing.
-- **Closing up**: chores take 0.5–2 hours depending on tier; some fittings buy that time back.
+- **Closing up**: chores take 0.5–2 hours and 5 energy an hour depending on tier; some fittings buy that time back.
+  Afterwards you can tidy, do projects or rearrange the furniture before heading out.
 - **Free time**: the town is yours until bedtime. Conversations take 30 min, drinks 30 min ($8), gifts 10 min.
   Making plans with someone for an evening creates a promise.
 - **Night**: the ledger (meals, tips, rent, utilities, wages, upkeep, household, loan interest), sleep recovery,
@@ -76,7 +79,8 @@ whole.
 | Stat | Range | What moves it |
 | :--- | :--- | :--- |
 | **Cash** | — | Meals, tips, overheads, purchases. At **−$500** the Savings & Loan takes the pot (game over). |
-| **Energy** | 0–100 | About 4–4.8 per hour worked (cheaper at higher tiers), ×1.5 after 8 hours. Below 20 you serve 25% slower and worse. |
+| **Energy** | 0–100 | 8 per hour worked at the pushcart, easing to 4.7 at the restaurant (staff share the load), ×1.5 after 8 hours, plus every job you do yourself and the clean-up (7 an hour). Early on, a full day leaves you spent: sleep on the cot gives back 55. Below 20 you serve 25% slower and worse. |
+| **Health** | well / sick | Sleeping out on the cot (pushcart to stall) in rain 50%, storm 75%, snow 80%, winter cold +30%, working soaked for 2+ hours, or collapsing from exhaustion can give you a fever. Sick for 2 days: you serve 35% slower, tire 40% faster, the soup is worse, you wake with at most 60 energy and Hearth slips. A quiet day in a warm bed cures it in a night; a partner's care helps; Market Row sells a willow-bark tonic ($9). Another cold wet night makes it worse. |
 | **Hearth** | 0–100 | Days off +6, kept promise +3, broken −6, stargazing +4, lonely day −1.5, 10h/12h days −3/−6; social gains capped at +6/day and shrink as Hearth rises; a slow baseline decay. Hoarding over $3,500 while living rough costs −1.5/day. |
 | **Standing** | 0–100 | Drifts toward how satisfied your customers actually are; turned-away customers pull it down. |
 
@@ -84,7 +88,8 @@ whole.
 
 | Home | Cost | Sleep restores | Notes |
 | :--- | :--- | :---: | :--- |
-| Cot behind the cart | $2/night | 55 | Where you start. |
+| Cot behind the cart | $2/night | 55 | Where you start. Under the sky until the shop: rain and cold cost sleep and risk a chill. A tarp (a project) halves the risk. |
+| A bed for the night at the Copper Kettle | $7 | 72 | Any evening while you sleep rough: warm and dry, just tonight. |
 | Room above the Copper Kettle | $11/night | 72 | From tier 1. |
 | Willow Cottage | $3,600, then $16/night | 88 + furniture | From tier 2. Needed for a committed partner. Furnish it: couch, rug, bookshelf, oak table, window garden, gramophone, four-poster bed, telescope. Furniture adds sleep, evening Hearth and better dates. |
 
@@ -107,10 +112,10 @@ Row, the shop with its counter and dining room, and the restaurant on the square
 
 ### 4.2 A service tick (15 minutes)
 1. **Arrivals** are Poisson-distributed around `tier traffic × hour-of-day curve × weekday × season × weather ×
-   climate × festival × appeal`. Appeal combines standing, price against the fair price, decor, fittings, evening
-   lighting, the rival's pressure, and anyone helping you.
+   climate × festival × appeal`. Appeal combines standing, price against the fair price, decor, how well kept the
+   place is, fittings and projects, evening lighting, the rival's pressure, and anyone helping you.
 2. **Throughput**: you serve 5 bowls/hour, a partner 5, staff 3 + 5 × skill (shaped by their traits), and the
-   pass-through adds +20% for everyone. Exhaustion and missing hands slow it down.
+   pass-through adds +20% for everyone. Exhaustion, a fever and missing hands slow it down.
 3. **Seats** free up as diners finish (20 min to 1 hour per meal, by tier). The oldest in the queue are served
    first. Anyone who waits more than two ticks leaves, and costs you standing.
 4. **Satisfaction** = quality (Hearth, team skill, staff traits, exhaustion) 42% + value (price vs fair) 25% + wait
@@ -140,12 +145,62 @@ Row, the shop with its counter and dining room, and the restaurant on the square
 | 4 | Small Plates Bar | $820 | $6 | +$2 per customer |
 | 4 | Cider Cellar | $1,100 | $8 | +$2.50 per customer |
 
-### 4.4 Staff
+Every fitting that stands on the floor (stools, chalkboard, booths, dessert cabinet, the musicians' corner...) can
+be moved and turned anywhere in the room; wall and counter fittings stay put.
+
+### 4.4 Keeping the place
+**Jobs during service** turn up in the place as you serve and sit where they happen: **a spill** on one of the tables
+(−2 seats until wiped), **crumbs** by a seat, **dirty bowls** on the counter (each slows service 8%), **mud** at the
+door on wet days, an **overflowing bin**. Each costs appeal while it waits. Click one in the scene (or in the service
+panel): do it yourself (5–10 minutes of not serving, 2–4 energy) or send a member of staff. Staff take jobs on their
+own when the queue is short; Clara and Sarah handle them when they drop by. At closing the washing-up becomes a job
+too (shared by any staff on shift), and one **Clean up everything** button does whatever's left, costing time and
+energy by the amount. Undone jobs carry over and get worse overnight.
+
+**Mess sites** build up over days and show in the diorama: **weeds** (fast in spring, slow in winter), **puddles**
+after rain, **fallen leaves** in autumn, **snow** in winter, **cobwebs**. They cost up to 16% appeal and some
+ambience. Click one in the scene to deal with it, or include it in the clean-up. A filthy stall,
+shop or restaurant draws the health inspector (a fine and −4 standing).
+
+**Projects** are one-off improvements you can see, done with time, energy and a little money:
+
+| Place | Project | Cost | Effect |
+| :--- | :--- | :--- | :--- |
+| Lamp Street | Clear the overgrown verge | 2h, 16 energy | +5% appeal; brambles become a flower border |
+| Lamp Street | Mend the old bench | 1h, 8 energy, $6 | +3 seats |
+| Lamp Street | Lay a gravel path to the cart | 1.5h, 12 energy, $14 | +2% appeal, rain hurts trade half as much |
+| Lamp Street | Rig a tarp over your cot | 30 min, 4 energy, $8 | halves the chance of a chill on wet nights |
+| Market stall | Scrub the flagstones | 1.5h, 12 energy | +3% appeal |
+| Market stall | Paint a sign and trim | 2h, 10 energy, $18 | +2% appeal, ambience |
+| Shop | Fix the loose floorboards | 2h, 14 energy, $30 | +5% throughput |
+| Shop | Limewash the stained walls | 3h, 16 energy, $40 | ambience |
+| Restaurant | Wax and buff the floors | 2.5h, 14 energy, $40 | ambience |
+| Restaurant | Hang velvet curtains | 1.5h, 8 energy, $90 | +2% appeal, ambience |
+
+### 4.5 Friends who help
+Clara, Sarah and Victoria, once they're friends, sometimes drop by mid-service for an hour or two (10–22% of working
+days by stage, never two days running). Clara wipes tables and sweeps and lifts the ambience; Sarah keeps the queue
+patient and the bowls clean; Victoria drums up custom (+18% appeal) and sells second bowls. Each visit builds the
+relationship.
+
+### 4.5b Decor and arranging
+Fifteen decor pieces (fern, lemon tree, flower buckets, barrel, crates, garden bench, standing lantern, candle
+table, grandfather clock, small rug, bookcase, coat stand, armchair, reading lamp, easel) can be bought for the
+business (ambience, up to +0.08; the lantern adds evening appeal) or for home (quiet-evening Hearth, up to +1.5; the
+armchair adds sleep). Up to 12 pieces in each, sold back at half price. New pieces find a free spot near a wall.
+
+Press **E** (or *Arrange the space*) at your business or at home, outside service: click a piece to pick it up,
+move the mouse to carry it, **R**/right-click/wheel to turn it, click to set it down. It shows gold where it fits
+and red where it doesn't (walls, fixtures, other furniture, the door, the queue and where people work stay clear).
+Seats, spots and lamps travel with their furniture, customers path around the new layout, and layouts are saved
+per place.
+
+### 4.6 Staff
 Three candidates a week, each with skill, a wage (`$18 + $70 × skill` a day), reliability, morale and a trait:
 Steady, Chatterbox, Perfectionist, Quick Hands, Night Owl, Kind Soul, Restless, Old Hand. Staff can call in sick,
 squabble, be poached by Sebastian, and (when skilled enough) run the business on your day off.
 
-### 4.5 The bank
+### 4.7 The bank
 The Oakhaven Savings & Loan (Mr. Quill) lends up to the tier's limit ($150 at tier 1 → $4,000 at tier 4) at 0.3%
 daily interest. Garnishing takes a share of every day's takings until you've paid it back.
 
@@ -233,8 +288,11 @@ the porch or the hill), followed by your numbers: days, bowls, golden meals, mon
 ## 9. Look and feel
 
 ### 9.1 Direction
-**2.5D isometric voxel dioramas**: each place is a cut-away model on a slab of soil and stone, seen from a fixed
-three-quarter camera. **Textures are pixel art**: every voxel is a texel, and materials paint plank grain, mortar,
+**2.5D isometric voxel dioramas**: each place is a cut-away model seen from a fixed three-quarter camera. The world
+doesn't stop at its edge: the land carries on all around in bigger voxels (the lane keeps going, rivers keep
+flowing, grass turns to fields, hedges, trees and the backs of houses fill the distance, an interior sits in its
+cobbled street) and all of it is hazed toward the horizon and blurred, so the diorama is in focus inside a soft town
+instead of floating in a void. Town lamps and windows come on at dusk. **Textures are pixel art**: every voxel is a texel, and materials paint plank grain, mortar,
 cobbles, roof tiles, grass blades and flowers voxel by voxel. **Light and effects are realistic and dreamlike**:
 a moving sun and moon with soft shadows, baked ambient occlusion, warm point lights, bloom, god rays, mist,
 depth of field and an Orton glow.
@@ -260,8 +318,12 @@ models.
 A HUD for cash, energy, standing, Hearth, clock and speed. The stage is a true 16:9 view next to a context panel
 (morning plan, live service ledger, the place and who is here, a person, the travel list). A dialogue box with
 portraits shows an inner-voice line when idle. Modals cover the business, home, journal, gifts, plans, the night
-ledger, the Gazette, settings, saves and pause. Hover over people and places for labels; click to interact. The
-camera leans in during conversations. The map is a miniature model of the town with a "You are here" marker.
+ledger, the Gazette, settings, saves and pause, and decor. Hover over people, places and mess for labels; click to
+interact. An arranging mode lets you pick up and place furniture. The camera leans in during conversations. The map
+is a miniature model of the town on a walnut table with a "You are here" marker. A **sandbox** (title screen, or
+**F10** in game) jumps to any stage with any numbers for testing: tier, home, day, hour, weather, cash, energy,
+Hearth, standing, staff, sickness, partner and stage, fittings, furniture, decor, mess, projects, the rival.
+Sandbox games never overwrite the autosave.
 
 ### 9.5 Sound
 Music crossfades by place and mood (home, bar, hotel, romance). Ambience is layered (fire, crowd, kitchen,
@@ -275,7 +337,8 @@ rain, wind, birds, night, river) and follows the scene, weather and hour. SFX fo
 main.py                    entry: GL check, first-run asset build, --sim, --soft
 game/
   data/balance.json        every number in the economy
-  core/                    pure simulation (no Qt): state, serde, config, clock, business, people, scenes, game
+  core/                    pure simulation (no Qt): state, serde, config, clock, business, people, scenes, game,
+                           upkeep (mess, projects, decor), health (sickness, exposure), debug (sandbox)
   content/                 the writing: characters, story, hearts, dates, dialogue, events, rival, gazette, endings
   render3d/                the voxel renderer
     vox.py voxmesh.py      volumes, texel materials, visible-face meshing with baked AO
@@ -284,7 +347,9 @@ game/
     scenes_town.py         the Copper Kettle (+ shared table helper)
     scenes_world.py        market, archive, docks, riverside, hilltop, bistro, map
     scenes_home.py         room, cottage, porch
-    scenedef.py            authoring API (put / light / spot / seat / walk / hotspot), mesh cache
+    scenedef.py            authoring API (put / light / spot / seat / walk / hotspot / movable), mesh cache
+    surround.py            the land around each diorama (fine band + coarse ring, scatter, lamp glow)
+    layout.py decor.py     movable furniture: quarter-turn transforms, fit checks, auto-placement; decor looks
     nav.py                 walkable floor grid, A*, string-pulling
     character.py rig.py    voxel people from `look` data; per-frame poses
     engine.py glsl.py      moderngl: shadow map, sky, lit HDR pass, bloom/rays/DOF/Orton/ACES/grade
@@ -297,22 +362,26 @@ game/
   audio.py                 pygame-ce mixer
   sim.py                   strategy bots
 tools/                     assetgen (UI skin, emotes, audio, bake dioramas), voxshot, voxservice, uishot
-tests/                     ~400 tests
+tests/                     ~425 tests
 ```
 
 **Rendering a frame**: a 2048² shadow map from the sun or moon, a sky gradient with stars and a sun glow, then
 the lit HDR pass. That pass applies hemispheric sky/ground ambient × baked AO, PCF shadows, 32 point lights
 (flickering by tag), emission scaled by time-of-day layers, soft contact shadows under up to 40 people, water,
-foliage sway, height mist, a hover tint and a dither dissolve. Then come quarter-resolution blur, two-level bloom,
-radial god rays from the sun or a window, and the final pass (depth of field, Orton glow, ACES, temperature,
-saturation, contrast, vignette, chromatic aberration, grain, fades). About 50–60 fps at 1600×900 on integrated
-Intel graphics.
+foliage sway, height mist, a hover tint and a dither dissolve; beyond the diorama's rectangle it fades into the
+horizon haze and writes a blur weight into alpha. Then come quarter-resolution blur, two-level bloom, radial god
+rays from the sun or a window, and the final pass (depth of field plus the surroundings blur, Orton glow, ACES,
+temperature, saturation, contrast, vignette, chromatic aberration, grain, fades). The surroundings cost about 2 ms
+a frame.
 
 **Dioramas are code**: a builder carves and paints volumes, places props facing any of four directions, and
 records lights, spots (with pose, height and requirements), customer seats, walk routes, hotspots (3D boxes)
-and particle emitters. Props that depend on game state (upgrades, tiers, furniture, flags) become separate gated
-meshes and nav footprints. The compiled meshes, nav grids and metadata are cached in `assets/gen/vox/`, keyed by
-a hash of the renderer source.
+and particle emitters. Props that depend on game state (upgrades, tiers, mess, projects, flags) become separate
+gated meshes and nav footprints. Groups wrapped in `with b.movable(key, label):` become movable furniture: one
+small mesh drawn with a model matrix, with its seats, spots, lights, hotspots and footprint moving with it. The
+saved layout (`GameState.layouts`: place → key → [x, z, turns]) is applied when a place loads. The compiled meshes,
+surroundings, movables, nav grids and metadata are cached in `assets/gen/vox2/`, keyed by a hash of the renderer
+source.
 
 **Scenes (dialogue) are data**: nested nodes (`say`, `narrate`, `choice`, `if`, `pick`, `effects`) played by one
 interpreter for the UI, the bots and the tests alike.
@@ -322,13 +391,19 @@ interpreter for the UI, the bots and the tests alike.
 ## 11. Quality bar and tests
 - **Content lint** plays every scene down every branch and checks every effect and condition.
 - **Economy guard-rails**: ten bot strategies (balanced, grinder, workaholic, romantic, victoria, modest,
-  friends, two_timer, lazy, debtor) play full games. Each must reach its expected ending, and none may break the
-  economy.
+  friends, two_timer, lazy, debtor) play full games. They budget their energy, tidy, do projects and take a bed
+  at the inn on wet nights (except the grinder, who burns out). Each must reach its expected ending, and none may
+  break the economy.
+- **Upkeep, health, decor, layout, sandbox**: mess grows and clears, projects stick, the inspector comes, early
+  days drain you, wet nights make you sick and warm beds cure you, decor caps hold, movable transforms agree with
+  their seats and boxes, every movable fits somewhere and can be moved, new decor finds a spot, old saves load,
+  the sandbox reaches every tier.
 - **Saves**: round trips, determinism.
 - **Renderer**: every diorama renders at five hours × five weathers with no corrupted pixels or NaNs. Every
   spot, seat and path is on open floor. Picking hits people and hotspots. Every character builds in every
   expression. Portraits render.
-- **UI**: a full day through the real interface, and a three-week soak played by a bot.
+- **UI**: a full day through the real interface, a three-week soak played by a bot, and a sandbox session that
+  tidies, rearranges a table and buys decor without touching the autosave.
 
 ---
 
@@ -348,9 +423,20 @@ interpreter for the UI, the bots and the tests alike.
 - [x] Voxel renderer: 15 dioramas, 75 props, voxel people and portraits, moving sun and moon, shadows, lamps,
       water, foliage, particles, bloom, rays, DOF, Orton glow
 - [x] Pathfinding crowds, picking, hover labels, focus camera, map marker
-- [x] Balance bots, ~400 tests, screenshot tools
+- [x] Balance bots, ~425 tests, screenshot tools
+- [x] The world beyond the diorama: continued land, scattered town, haze and blur; interiors sit in their street
+- [x] Keeping the place: mess sites that grow and show (weeds, litter, puddles, leaves, snow, cobwebs, spills, bins),
+      the health inspector, ten visible one-off projects
+- [x] A physical early game: energy that empties in a day, chores that cost energy
+- [x] Sickness from wet and cold nights, the inn bed, the tonic, care from a partner
+- [x] Movable furniture and 15 decor pieces: arrange every place, layouts saved per place
+- [x] Sandbox / debug jumps to any stage with any stats (title screen and F10)
 
 ### Next
+- [ ] **Hunger and meals**: eating from your own pot, skipped meals costing energy
+- [ ] **Wear and breakdowns**: fittings that need servicing (the dishwasher jams, the stove flue cracks) instead of
+      random mishaps
+- [ ] **Wall decor**: paintings, shelves and lamps you hang on walls in arranging mode
 - [ ] **Walk-ins**: the player and visitors walk in from the door on arrival instead of appearing on their spot
 - [ ] **Expressions in the scene**: drive in-scene faces from the dialogue's current expression for the speaker
 - [ ] **Staff animation**: staff carrying bowls between counter and tables during service

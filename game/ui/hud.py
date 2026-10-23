@@ -134,6 +134,14 @@ class TopBar(QWidget):
         self.shop.setToolTip(f"{t['name']} — {t['blurb']}")
         self.cash.set_value(s.player.cash)
         self.energy.set_value(s.player.energy)
+        if s.player.sick_days > 0:
+            self.energy.color = QColor(150, 200, 110)
+            self.energy.setToolTip(f"Energy {s.player.energy:.0f} · SICK ({s.player.sick_cause or 'a chill'}), "
+                                   f"{s.player.sick_days} more day(s): you tire faster and serve slower. Rest somewhere warm.")
+        else:
+            self.energy.color = QColor(255, 206, 80)
+            self.energy.setToolTip("Energy: work, chores and late nights drain it; sleep restores it. "
+                                   "Early on, a day at the pot will empty you.")
         self.rep.set_value(s.business.reputation)
         self.hearth.set_value(s.player.hearth)
         h = s.player.hearth
@@ -145,6 +153,10 @@ class TopBar(QWidget):
         self.clock.icon = day_icon
         fest = clock.festival(game.day)
         extra = f" · {fest['name']}" if fest else ""
+        if s.player.sick_days > 0:
+            extra += " · Sick"
+        if s.flags.get("sandbox"):
+            extra += " · Sandbox"
         self.clock.set(f"{clock.fmt_time(int(minute))} · Day {game.day} · {clock.weekday(game.day)[:3]} · "
                        f"{clock.season(game.day)} {clock.day_of_season(game.day)}{extra}")
         self.clock.setToolTip(f"{s.world.weather}. Tomorrow: {s.world.tomorrow_weather}. {s.world.climate}.")

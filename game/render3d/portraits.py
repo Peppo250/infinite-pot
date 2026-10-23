@@ -34,6 +34,7 @@ def _ctx():
         import moderngl
         from .engine import VoxelRenderer
         from .rig import RigCache
+        prev = _current_gl()
         ctx = moderngl.create_standalone_context(require=330)
         with ctx:
             r = VoxelRenderer(ctx)
@@ -41,9 +42,36 @@ def _ctx():
             tone = ctx.program(vertex_shader=glsl.POST_VS, fragment_shader=TONEMAP)
             tone_vao = ctx.vertex_array(tone, [])
         _STATE.update(ctx=ctx, r=r, rigs=rigs, tone=tone, tone_vao=tone_vao, fbos={})
+        # Creating a standalone context makes it current; hand the thread back to whoever had it
+        # (the game's view), or the next frame would draw into the portrait context.
+        _restore_gl(prev)
     except Exception:
         _STATE["ctx"] = None
     return _STATE["ctx"]
+
+
+def _current_gl():
+    """The (device, context) current on this thread, on Windows; None elsewhere."""
+    try:
+        import ctypes
+        gl32 = ctypes.windll.opengl32
+        gl32.wglGetCurrentContext.restype = ctypes.c_void_p
+        gl32.wglGetCurrentDC.restype = ctypes.c_void_p
+        return gl32.wglGetCurrentDC(), gl32.wglGetCurrentContext()
+    except Exception:
+        return None
+
+
+def _restore_gl(prev) -> None:
+    if prev is None:
+        return
+    try:
+        import ctypes
+        gl32 = ctypes.windll.opengl32
+        gl32.wglMakeCurrent.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+        gl32.wglMakeCurrent(prev[0], prev[1])
+    except Exception:
+        pass
 
 
 def _targets(size: int):
@@ -99,7 +127,7 @@ def _render(key: str, expr: str, size: int) -> Optional[QImage]:
         top = (hp.pivot[1] + hp.offset[1] + (ys.max() + 1 if len(ys) else 10)) * s
         neck = (hp.pivot[1] - 3.5) * s
         cy = (top + neck) / 2
-        cam = IsoCamera(target=(0.0, cy, 0.0), zoom=(top - neck) * 1.18 + 1.5, yaw=math.radians(28),
+        cam = IsoCamera(target=(0.0, cy, 0.0), zoom=(top - neck) * 1.5 + 3.0, yaw=math.radians(28),
                         pitch=math.radians(8), dist=80.0)
         vp = cam.view_proj(1.0)
         pm = r.p_main
@@ -138,6 +166,8 @@ def _render(key: str, expr: str, size: int) -> Optional[QImage]:
         _set(pm, "uEye", tuple(float(v) for v in -cam.forward()))
         _set(pm, "uSkyTop", (0.5, 0.6, 0.8))
         _set(pm, "uSkyHorizon", (0.8, 0.8, 0.8))
+        _set(pm, "uRingOn", 0.0)
+        _set(pm, "uHazeAmt", 0.0)
         for it in items:
             _write(pm, "uModel", gl(it.model))
             _set(pm, "uTint", 0.0)
@@ -153,5 +183,23 @@ def _render(key: str, expr: str, size: int) -> Optional[QImage]:
         _set(_STATE["tone"], "uSrc", 0)
         _STATE["tone_vao"].render(moderngl.TRIANGLES, vertices=3)
         data = fb_out.read(components=4)
-    img = QImage(data, ss, ss, ss * 4, QImage.Format_RGBA8888).flipped(Qt.Orientation.Vertical)
+    # Frame the bust from what was actually drawn: hair, hats and toques included, a little air above.
+    arr = np.frombuffer(data, dtype=np.uint8).reshape(ss, ss, 4)[::-1]
+    alpha = arr[..., 3] > 8
+    rows = np.nonzero(alpha.any(axis=1))[0]
+    cols = np.nonzero(alpha.any(axis=0))[0]
+    img = QImage(np.ascontiguousarray(arr).tobytes(), ss, ss, ss * 4, QImage.Format_RGBA8888).copy()
+    if len(rows) and len(cols):
+        top, left, right = int(rows[0]), int(cols[0]), int(cols[-1])
+        side = int(max(right - left + 1, (ss - top) * 0.92) * 1.08)
+        side = max(16, min(side, ss + ss // 2))
+        cx = (left + right) // 2
+        y0 = top - int(side * 0.06)
+        canvas = QImage(side, side, QImage.Format_RGBA8888)
+        canvas.fill(0)
+        from PySide6.QtGui import QPainter
+        p = QPainter(canvas)
+        p.drawImage(side // 2 - cx, -y0, img)
+        p.end()
+        img = canvas
     return img.scaled(size, size, Qt.KeepAspectRatio, Qt.SmoothTransformation).convertToFormat(QImage.Format_ARGB32_Premultiplied)

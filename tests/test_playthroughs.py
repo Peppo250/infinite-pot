@@ -21,8 +21,9 @@ def test_strategy_completes_without_errors(strategy):
 def test_balanced_life_builds_and_marries():
     r = run("balanced", 2)
     assert r.ending in ("tycoon", "quiet_life", "full_table")
-    assert 3 <= r.tier_days.get(1, 99) <= 9, "first upgrade should come within the first week"
-    assert r.tier_days.get(3, 999) >= 18, "the shop should take a few weeks of work"
+    assert 7 <= r.tier_days.get(1, 99) <= 30, "the first upgrade should take one or two hard weeks at the cart"
+    assert r.tier_days.get(3, 999) >= 35, "the shop should take over a month of work"
+    assert r.married_day > 0 and r.married_day <= r.tier_days.get(4, 999), "love should keep pace with the business"
     assert r.hearth < 99.5, "a full heart should take effort to keep, not be automatic"
 
 

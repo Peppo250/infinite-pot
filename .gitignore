@@ -131,3 +131,4 @@ userdata/
 
 # Baked voxel diorama meshes (rebuilt automatically from game/render3d)
 assets/gen/vox/
+assets/gen/vox2/

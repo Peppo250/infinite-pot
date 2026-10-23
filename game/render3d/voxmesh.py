@@ -47,11 +47,12 @@ def _srgb_to_linear(c: np.ndarray) -> np.ndarray:
 
 
 def mesh(vol: dict, origin=(0.0, 0.0, 0.0), scale: float = 1.0, occluders: dict | None = None,
-         select: str = "visible") -> np.ndarray:
+         select: str = "visible", floor_ao: bool = False) -> np.ndarray:
     """Return a (N, 11) float32 triangle list.
 
     select: "visible" meshes voxels without the shadow-only flag; "shadow" meshes only shadow-only voxels.
     occluders: optional extra solid mask (same shape) considered for culling/AO (e.g. the shadow-only roof).
+    floor_ao: treat the layer below y=0 as solid floor (contact darkening for loose furniture).
     """
     solid = vol["solid"]
     flags = vol["flags"]
@@ -66,6 +67,8 @@ def mesh(vol: dict, origin=(0.0, 0.0, 0.0), scale: float = 1.0, occluders: dict 
     sx, sy, sz = solid.shape
     pad = np.zeros((sx + 2, sy + 2, sz + 2), dtype=bool)
     pad[1:-1, 1:-1, 1:-1] = occ
+    if floor_ao:
+        pad[:, 0, :] = True
     out = []
     lin = _srgb_to_linear(vol["color"])
     emit = vol["emit"].astype(np.float32) / 255.0

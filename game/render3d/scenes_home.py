@@ -20,15 +20,20 @@ def room() -> SceneBuilder:
     g = 4
     kit.interior(b, 40, floor=vox.planks("#8a6a4a", "x", 3), lower=vox.planks("#5a4a3a", "y", 2),
                  upper=vox.plaster("#d8c8b0"), beams=True)
-    b.put(P.bed(14, 24, quilt="#6a7a9a"), 4, z=3, tag="bed")
+    with b.movable("bed", "Bed"):
+        b.put(P.bed(14, 24, quilt="#6a7a9a"), 4, z=3, tag="bed")
     kit.window_z(b, 30, 14, curtains="#8a6a4a", sill_plants=True)
-    b.put(P.desk(16, seed=5), 50, z=3)
-    b.put(P.chair(seed=5), 55, z=13, face="-z")
-    b.put(P.cabinet(10, 22), 2, z=40, face="+x")
+    with b.movable("desk", "Desk"):
+        b.put(P.desk(16, seed=5), 50, z=3)
+        b.put(P.chair(seed=5), 55, z=13, face="-z")
+    with b.movable("cabinet", "Cabinet"):
+        b.put(P.cabinet(10, 22), 2, z=40, face="+x")
     kit.door_x(b, 28, 10)
-    b.put(P.rug(20, 14, "#6a5a7a", "#c8a050"), 24, z=26)
-    b.put(P.crate(6), 60, z=44)
-    b.put(P.candle(), 60, g + 6, 44)
+    with b.movable("rug", "Rug", kind="flat"):
+        b.put(P.rug(20, 14, "#6a5a7a", "#c8a050"), 24, z=26)
+    with b.movable("crate", "Crate & candle"):
+        b.put(P.crate(6), 60, z=44)
+        b.put(P.candle(), 60, g + 6, 44)
     b.spot("home", 34, 34, 45.0)
     b.spot("arrive", 10, 32, 90.0)
     b.walk("door", [[4, 33]])
@@ -52,27 +57,41 @@ def cottage() -> SceneBuilder:
     kit.door_x(b, 66, 12)
     kit.window_x(b, 30, 14, curtains="#8a5a7a")
     # Furniture that arrives as you buy it (and humbler stand-ins before).
-    b.put(P.bed(16, 26, quilt="#b45a5a"), 86, z=50, face="-x", requires=_furn("bed"))
+    with b.movable("bed", "Four-poster bed", requires=_furn("bed")):
+        b.put(P.bed(16, 26, quilt="#b45a5a"), 86, z=50, face="-x")
     mattress = vox.Vol(14, 3, 24)
     mattress.box(0, 0, 0, 14, 2, 24, vox.cloth("#c8b8a0"))
     mattress.box(2, 2, 1, 12, 3, 5, vox.flat("#efe8dc", 4))
-    b.put(P.Prop(mattress), 90, z=54, requires={"not_furniture": "bed"})
-    b.put(P.couch(22, "#6a5a8a"), 36, z=30, requires=_furn("couch"))
-    b.put(P.bench(18, seed=3), 38, z=32, requires={"not_furniture": "couch"})
-    b.spot("couch", 42, 36, 0.0, "sit")
-    b.spot("couch", 50, 36, 0.0, "sit")
-    b.put(P.rug(30, 20, "#8a4a3a", "#e0b860"), 34, z=42, requires=_furn("rug"))
-    b.put(P.table(14, 10, seed=6), 12, z=58, requires=_furn("table"))
-    b.put(P.chair(seed=7), 16, z=52, requires=_furn("table"))
-    b.put(P.chair(seed=8), 16, z=69, face="-z", requires=_furn("table"))
-    b.put(P.bookshelf(16, 28), 2, z=8, face="+x", requires=_furn("bookshelf"))
-    b.put(P.gramophone(), 66, z=6, requires=_furn("gramophone"))
-    b.put(P.telescope(), 92, z=6, requires=_furn("telescope"))
-    b.put(P.plant_pot(14, seed=3), 4, z=50, requires=_furn("plants"))
-    b.put(P.plant_pot(10, seed=5), 98, z=36, requires=_furn("plants"))
+    with b.movable("bed", "Mattress", requires={"not_furniture": "bed"}):
+        b.put(P.Prop(mattress), 90, z=54)
+    with b.movable("couch", "Velvet couch", requires=_furn("couch")):
+        b.put(P.couch(22, "#6a5a8a"), 36, z=30)
+        b.spot("couch", 42, 36, 0.0, "sit")
+        b.spot("couch", 50, 36, 0.0, "sit")
+    with b.movable("couch", "Old bench", requires={"not_furniture": "couch"}):
+        b.put(P.bench(18, seed=3), 38, z=32)
+        b.spot("couch", 42, 36, 0.0, "sit")
+        b.spot("couch", 50, 36, 0.0, "sit")
+    with b.movable("rug", "Hearth rug", requires=_furn("rug"), kind="flat"):
+        b.put(P.rug(30, 20, "#8a4a3a", "#e0b860"), 34, z=42)
+    with b.movable("table", "Dining table", requires=_furn("table")):
+        b.put(P.table(14, 10, seed=6), 12, z=58)
+        b.put(P.chair(seed=7), 16, z=52)
+        b.put(P.chair(seed=8), 16, z=69, face="-z")
+    with b.movable("bookshelf", "Bookshelf", requires=_furn("bookshelf")):
+        b.put(P.bookshelf(16, 28), 2, z=8, face="+x")
+    with b.movable("gramophone", "Gramophone", requires=_furn("gramophone")):
+        b.put(P.gramophone(), 66, z=6)
+    with b.movable("telescope", "Telescope", requires=_furn("telescope")):
+        b.put(P.telescope(), 92, z=6)
+    with b.movable("plants_a", "Window garden", requires=_furn("plants")):
+        b.put(P.plant_pot(14, seed=3), 4, z=50)
+    with b.movable("plants_b", "Window garden", requires=_furn("plants")):
+        b.put(P.plant_pot(10, seed=5), 98, z=36)
     b.put(P.herb_pots(), 14, g + 14, 3, requires=_furn("plants"))
     b.put(P.mural(24, 14), 0, g + 18, 46, face="+x", requires={"flag": "clara_mural"})
-    b.put(P.coat_rack(), 4, z=80, face="+x")
+    with b.movable("coat_rack", "Coat rack"):
+        b.put(P.coat_rack(), 4, z=80, face="+x")
     b.light(54, 36, 50, 56, "#ffcf90", 0.8, 0.15)
     b.spot("home", 56, 52, 45.0)
     b.spot("spouse", 64, 46, 225.0)

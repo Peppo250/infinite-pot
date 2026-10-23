@@ -131,6 +131,18 @@ def greeting(game: "Game", cid: str) -> dict:
     options = [(p, gr) for p, gr in _common_greetings(cid) if gr[0](game)]
     top = max(p for p, _ in options)
     best = [gr for p, gr in options if p == top]
+    b = people.bond(game.s, cid)
+    last = next((k for k in reversed(b.topics_seen) if k.startswith("gr:")), "")
+    if top <= 10:
+        # No news to react to: open with something fresh rather than the same hello every night.
+        from . import smalltalk
+        if game.rng.random() < 0.5:
+            expr, text = smalltalk.line(game, cid)
+            return S(cid, expr, text)
+        best = [gr for gr in best if f"gr:{smalltalk._key(gr[2])}" != last] or best
+        _, expr, text = game.rng.choice(best)
+        b.topics_seen = [k for k in b.topics_seen if not k.startswith("gr:")] + [f"gr:{smalltalk._key(text)}"]
+        return S(cid, expr, text)
     _, expr, text = game.rng.choice(best)
     return S(cid, expr, text)
 
@@ -440,8 +452,9 @@ def pick_topic(game: "Game", cid: str) -> list[dict]:
         t = game.rng.choice(candidates)
         b.topics_seen.append(t["id"])
         return list(t["nodes"])
-    expr, text = game.rng.choice(SMALLTALK.get(cid, [("neutral", "Nice evening.")]))
-    opts = [O(txt, tone, R(cid, "happy", _small_reply(game, cid, tone))) for tone, txt in SMALL_REPLIES]
+    from . import smalltalk
+    expr, text = smalltalk.line(game, cid)
+    opts = [O(smalltalk.prompt(game, tone), tone, R(cid, "happy", smalltalk.reply(game, tone))) for tone in ("warm", "witty", "honest")]
     return [S(cid, expr, text), C(*opts)]
 
 

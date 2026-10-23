@@ -54,6 +54,15 @@ def test_diorama_layout_is_sound(sid):
     scenedef._register()
     b = scenedef.BUILDERS[sid]()
     m = b.meta
+    # Furniture that can be moved brings its seats and spots along: check them where they start.
+    from game.render3d import layout
+    m = dict(m, seats=list(m["seats"]), spots={k: list(v) for k, v in m["spots"].items()})
+    for i, rec in enumerate(b.movables):
+        info = b._finish_movable(rec, i)["info"]
+        w = layout.placed(info, layout.default_pos(info))
+        m["seats"] += w["seats"]
+        for n, lst in w["spots"].items():
+            m["spots"].setdefault(n, []).extend(lst)
     sx, sy, sz = m["size"]
     g = m["ground"]
     solid = b.vol.solid & ((b.vol.flags & 1) == 0)
@@ -254,6 +263,10 @@ def test_ui_soak_with_a_bot(qapp, tmp_path, monkeypatch):
         bot.manage()
         gs.refresh()
         settle(gs)
+        if gs.side.sliders:
+            # Like a sensible player: close before you drop.
+            o = gs.side.sliders["open"].value
+            gs.side.sliders["close"].set_value(min(gs.side.sliders["close"].value, o + bot.affordable_hours()))
         gs.start_day("work" if g.day % 7 else "off")
         settle(gs)
         while g.phase == "service":
@@ -292,4 +305,92 @@ def test_ending_screen_plays_out(qapp):
             break
     assert es.done
     win.show_title()
+    win.close()
+
+
+def test_sandbox_upkeep_and_arranging_through_the_ui(qapp, tmp_path, monkeypatch):
+    """Jump into the sandbox from the title, tidy, rearrange a table, buy decor; nothing touches the autosave."""
+    from PySide6.QtCore import Qt
+    monkeypatch.setattr("game.ui.main_window.data_dir", lambda: str(tmp_path))
+    os.makedirs(tmp_path / "saves", exist_ok=True)
+    win = ui_window(qapp)
+    win.open_sandbox()
+    qapp.processEvents()
+    assert win.game_screen.modal.modal.__class__.__name__ == "DebugModal"
+    win.start_sandbox({"tier": 3, "housing": "cottage", "phase": "free", "location": "shop", "hour": 19.0, "mess": "messy"})
+    gs = win.game_screen
+    settle(gs)
+    g = gs.game
+    assert g.s.business.tier == 3 and gs.scene_id == "shop"
+    # One button cleans everything that's dirty.
+    assert any(a.aid == "cleanup" for a in g.upkeep_actions())
+    gs.upkeep_action("cleanup")
+    assert not [a for a in g.upkeep_actions() if a.aid == "cleanup"]
+    # Rearrange: pick a table up, carry it somewhere it fits, set it down.
+    gs.start_arrange()
+    assert gs.arranging and gs.side.mode == "arrange"
+    sv = gs.sv
+    sv.arrange_pick("table0")
+    spot = None
+    for x in range(10, 90, 4):
+        for z in range(30, 80, 4):
+            if sv._fits("table0", [x, z, 0]):
+                spot = [x, z, 0]
+                break
+        if spot:
+            break
+    assert spot
+    sv.arrange["pos"], sv.arrange["valid"] = spot, True
+    gs._canvas_click(0.5, 0.5, Qt.LeftButton)
+    assert g.s.layouts["shop"]["table0"] == [float(spot[0]), float(spot[1]), 0.0]
+    gs.end_arrange()
+    assert not gs.arranging
+    # Decor arrives in the room.
+    g.s.player.cash = 1000
+    g.buy_decor("fern", "shop")
+    gs.after_change()
+    assert any(p["key"] == "decor:fern#1" for p in sv.placed)
+    # The sandbox never writes the autosave.
+    win.autosave(g)
+    assert not win.has_autosave()
+    win.close()
+
+
+def test_portraits_are_opaque_and_framed(qapp):
+    """Portraits must be solid (the main shader's blur-weight alpha once leaked into them) with headroom."""
+    import numpy as np
+    from game.render3d.portraits import _CACHE, portrait
+    _CACHE.clear()
+    for key in ("garrick", "sebastian", "player_2"):
+        img = portrait(key, "neutral", 256).convertToFormat(portrait(key).Format.Format_RGBA8888)
+        a = np.frombuffer(img.constBits(), dtype=np.uint8, count=img.sizeInBytes()).reshape(256, 256, 4)[..., 3]
+        body = a > 8
+        assert body.mean() > 0.2, key
+        assert (a[body] > 250).mean() > 0.97, f"{key}: see-through portrait"
+        rows = np.nonzero(body.any(axis=1))[0]
+        assert rows[0] >= 4, f"{key}: head cut off at the top"
+
+
+def test_portraits_survive_the_offscreen_stage(qapp, tmp_path, monkeypatch):
+    """Rendering portraits must not leave their GL context current under the game view (it scrambled both)."""
+    import numpy as np
+    from game.render3d.portraits import _CACHE, portrait
+    monkeypatch.setattr("game.ui.main_window.data_dir", lambda: str(tmp_path))
+    os.makedirs(tmp_path / "saves", exist_ok=True)
+    win = ui_window(qapp)
+    win.start_sandbox({"phase": "free", "location": "tavern", "hour": 15})
+    for _ in range(3):
+        qapp.processEvents()
+        win.canvas.repaint()
+    _CACHE.clear()
+    first = portrait("barnaby", "neutral", 128)
+    img = win.canvas.render_image(320, 180, 0.03)
+    assert img is not None
+    px = np.frombuffer(img.constBits(), dtype=np.uint8, count=img.sizeInBytes()).reshape(180, 320, 4)
+    assert px[..., :3].std() > 6, "the stage went blank after a portrait was drawn"
+    _CACHE.clear()
+    again = portrait("barnaby", "neutral", 128)
+    a = np.frombuffer(first.constBits(), dtype=np.uint8, count=first.sizeInBytes())
+    b = np.frombuffer(again.constBits(), dtype=np.uint8, count=again.sizeInBytes())
+    assert np.abs(a.astype(int) - b.astype(int)).mean() < 2, "portrait changed after the stage rendered"
     win.close()

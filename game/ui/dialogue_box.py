@@ -217,23 +217,25 @@ class DialogueBox(QWidget):
         SKIN.nine(p, box, "panel_dark", 7)
         inner = box.adjusted(7 * SKIN.scale + UI.px(10), 7 * SKIN.scale + UI.px(8), -(7 * SKIN.scale + UI.px(10)), -(7 * SKIN.scale + UI.px(8)))
         x = inner.left()
-        # Portrait rising out of the box.
+        # Portrait: head and shoulders standing on the bottom edge of the frame, rising a little above the box.
         if portrait_key:
             img = portrait(portrait_key, expr)
             if not img.isNull():
-                scale = max(2, int((H * 0.98) / 64))
-                sz = 64 * scale
+                sz = min(inner.height() + UI.px(34), int(W * 0.2))
                 bob = math.sin(self.t * 2.2) * UI.px(1.5)
-                px_ = inner.left() - UI.px(6)
-                py_ = H - sz - UI.px(4) + int(bob)
+                px_ = inner.left()
+                py_ = inner.bottom() + 1 - sz + int(bob)
                 glow = QColor(chars.CHARACTERS[portrait_key].accent) if portrait_key in chars.CHARACTERS else QColor(255, 200, 140)
                 glow.setAlpha(45)
+                p.save()
+                p.setClipRect(QRect(px_ - UI.px(4), 0, sz + UI.px(8), inner.bottom() + 1))
                 p.setPen(Qt.NoPen)
                 p.setBrush(glow)
-                p.drawEllipse(QRectF(px_ + sz * 0.12, py_ + sz * 0.1, sz * 0.76, sz * 0.76))
+                p.drawEllipse(QRectF(px_ + sz * 0.1, py_ + sz * 0.08, sz * 0.8, sz * 0.8))
                 p.setRenderHint(QPainter.SmoothPixmapTransform, True)
                 p.drawImage(QRect(px_, py_, sz, sz), img)
-                x = px_ + sz + UI.px(14)
+                p.restore()
+                x = px_ + sz + UI.px(16)
         # Name plate.
         name = ""
         if c:
@@ -243,17 +245,22 @@ class DialogueBox(QWidget):
         elif speaker == "note":
             name = "A note"
         if name:
-            nf = title_font(11)
+            nf = title_font(14)
             p.setFont(nf)
             fm = QFontMetrics(nf)
-            nw = fm.horizontalAdvance(name) + UI.px(28)
-            plate = QRect(x, 0, nw, UI.px(40))
-            SKIN.nine(p, plate, "panel_dark", 7, scale=max(1, SKIN.scale - 1))
+            ns = max(1, SKIN.scale - 1)
+            pad = 7 * ns + UI.px(14)
+            nw = fm.horizontalAdvance(name) + 2 * pad
+            nh = max(UI.px(36), fm.height() + 2 * 7 * ns)
+            plate = QRect(x, max(0, UI.px(36) - nh + 7 * ns), nw, nh)
+            SKIN.nine(p, plate, "panel_dark", 7, scale=ns)
             col = QColor(c.accent) if c else theme.GOLD
+            p.setPen(QColor(10, 6, 10, 180))
+            p.drawText(plate.translated(1, 1), Qt.AlignCenter, name)
             p.setPen(col)
             p.drawText(plate, Qt.AlignCenter, name)
         if self.title and self.title_t < 4.0 and not name:
-            tf = title_font(9)
+            tf = body_font(24)
             p.setFont(tf)
             a = max(0.0, min(1.0, 4.0 - self.title_t))
             p.setPen(QColor(255, 210, 140, int(220 * a)))
@@ -281,10 +288,14 @@ class DialogueBox(QWidget):
                 tcol = theme.TONE_COLORS.get(cv.tone, theme.CREAM)
                 gx = r.left() + UI.px(10)
                 if cv.tone:
-                    p.setFont(body_font(26))
-                    p.setPen(tcol if cv.enabled else theme.DIM)
-                    p.drawText(QRect(gx, r.top(), UI.px(22), r.height()), Qt.AlignCenter, theme.TONE_GLYPH.get(cv.tone, "•"))
-                gx += UI.px(26)
+                    # A small tone-coloured pip, drawn (not a font glyph: the pixel font lacks most symbols
+                    # and the fallback fonts drew some as colour emoji and others as nothing).
+                    pc = QColor(tcol if cv.enabled else theme.DIM)
+                    cxp, cyp, rr = gx + UI.px(13), r.center().y(), UI.px(6)
+                    p.setPen(QPen(QColor(10, 6, 10, 200), 1))
+                    p.setBrush(pc)
+                    p.drawPolygon([QPointF(cxp, cyp - rr), QPointF(cxp + rr, cyp), QPointF(cxp, cyp + rr), QPointF(cxp - rr, cyp)])
+                gx += UI.px(34)
                 p.setFont(cf)
                 p.setPen(theme.CREAM if cv.enabled else theme.DIM)
                 label = f"{i + 1}.  {cv.text}"

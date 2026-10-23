@@ -30,6 +30,9 @@ class Player:
     collapses: list[int] = field(default_factory=list)
     days_off: int = 0
     total_hours_worked: float = 0.0
+    sick_days: int = 0                 # > 0: feverish; slower, wearier, worse soup
+    sick_cause: str = ""
+    decor_items: list[str] = field(default_factory=list)   # home decor you own, "fern#1"
 
 
 @dataclass
@@ -50,6 +53,21 @@ class StaffMember:
 
 
 @dataclass
+class Job:
+    """A small job in the place: a spill on a table, crumbs by a seat, bowls at the counter, mud at the door."""
+    uid: int
+    kind: str
+    anchor: str = ""          # table | seat | counter | door | bins (the renderer finds the spot)
+    slot: int = 0             # which table/seat (modulo however many the place has)
+    sev: float = 1.0          # grows overnight if it's left
+    day: int = 0
+    who: str = ""             # "" waiting, "player", a staff uid or a helper's id
+    done_at: int = -1         # minute it'll be finished
+    minutes: int = 0          # overrides the kind's (the closing wash-up)
+    energy: float = 0.0
+
+
+@dataclass
 class Business:
     tier: int = 0
     reputation: float = 25.0
@@ -62,6 +80,12 @@ class Business:
     meals_total: int = 0
     regulars: float = 0.0
     golden_meals: int = 0
+    mess: dict[str, float] = field(default_factory=dict)     # mess site -> 0..1 (weeds, litter, spills...)
+    projects: list[str] = field(default_factory=list)        # one-off improvements done
+    decor_items: list[str] = field(default_factory=list)     # decor you bought for the business, "fern#1"
+    jobs: list[Job] = field(default_factory=list)            # spills, crumbs, dishes... waiting for someone
+    next_job: int = 0
+    last_dropin: dict[str, int] = field(default_factory=dict)  # helper -> day they last dropped by
 
 
 @dataclass
@@ -92,6 +116,7 @@ class DayLedger:
     hearth_start: float = 0.0
     social_hearth: float = 0.0
     social_contacts: int = 0
+    wet_hours: float = 0.0
 
     @property
     def total_income(self) -> float:
@@ -226,7 +251,7 @@ class Stats:
 
 @dataclass
 class GameState:
-    version: int = 3
+    version: int = 4
     player: Player = field(default_factory=Player)
     business: Business = field(default_factory=Business)
     loan: Loan = field(default_factory=Loan)
@@ -243,3 +268,4 @@ class GameState:
     dating_banned: bool = False
     ending: str = ""
     rng_state: list = field(default_factory=list)
+    layouts: dict[str, dict[str, list[float]]] = field(default_factory=dict)  # scene -> furniture key -> [x, z, turns]

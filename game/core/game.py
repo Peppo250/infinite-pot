@@ -10,13 +10,14 @@ Sleeping resolves the night and returns a NightReport.
 from __future__ import annotations
 
 import json
+import math
 import random
 from collections import deque
 from dataclasses import dataclass, field
 from typing import Any, Optional
 
 from . import business as biz
-from . import clock, config, people
+from . import clock, config, health, jobs, people, upkeep
 from .scenes import ScenePlayer
 from .serde import from_plain, to_plain
 from .state import (Appointment, DayLedger, GameState, LedgerLine, Promise, StaffMember, FACETS)
@@ -33,6 +34,8 @@ LOCATIONS: dict[str, dict[str, Any]] = {
     "hilltop":   {"name": "Lantern Hill", "open": (0, 26)},
     "bistro":    {"name": "Bistro Gourmet", "open": (10, 23.5), "flag": "rival_arrived"},
 }
+
+OUTDOORS = ("market", "docks", "riverside", "hilltop")
 
 FACET_LABEL = {"trust": "Trust", "comfort": "Comfort", "spark": "Spark", "respect": "Respect", "friendship": "Bond"}
 
@@ -99,6 +102,7 @@ class Game:
         self.listeners: list[Any] = []
         self._begin_ledger()
         self._refresh_candidates(force=True)
+        upkeep.ensure(self.s)
         from ..content import story
         self.queue_scene(story.prologue())
 
@@ -518,7 +522,11 @@ class Game:
     # ================================================================ morning / planning
     def plan_limits(self) -> tuple[float, float]:
         c = config.section("clock")
-        return c["earliest_open"], c["latest_close"]
+        lo = c["earliest_open"]
+        if self.phase == "morning":
+            # Morning chores push the opening back.
+            lo = max(lo, math.ceil(self.minute / 15) / 4)
+        return lo, c["latest_close"]
 
     def can_delegate(self) -> tuple[bool, str]:
         s = self.s
@@ -547,12 +555,13 @@ class Game:
             fmult *= 1.06
             self.s.flags.pop("prepped_specials", None)
         if mode == "work":
-            slow = max(0.0, oh - 7.0)
+            slow = max(0.0, oh - max(7.0, self.hour))
             self.s.player.energy = min(self.s.player.max_energy, self.s.player.energy + 3.0 * slow)
             w.minute = int(oh * 60)
             w.phase = "service"
             w.location = "shop"
             self.session = biz.start_service(self.s, oh, ch, True, helpers, fmult)
+            self._roll_dropin(self.session, helpers)
             for cid in helpers:
                 people.bond(self.s, cid).last_contact_day = self.day
                 self._social(cid, 1.0)
@@ -565,6 +574,7 @@ class Game:
             while sess.minute < int(ch * 60):
                 biz.service_tick(self.s, sess, self.rng)
             self._record_service(sess)
+            self.s.business.jobs = [j for j in self.s.business.jobs if j.day < self.day]
             self.s.ledger.hours_open = ch - oh
             self.s.flags["delegated_today"] = self.day
             w.phase = "free"
@@ -587,6 +597,14 @@ class Game:
         sess = self.session
         res = biz.service_tick(self.s, sess, self.rng)
         self.s.world.minute = sess.minute
+        self._tick_jobs(sess, res)
+        self._tick_dropin(sess)
+        if sess.player_working and health.works_outdoors(self.s) and self.s.world.weather in ("Rain", "Storm", "Snow"):
+            led = self.s.ledger
+            led.wet_hours += config.section("clock")["service_tick_minutes"] / 60.0
+            if led.wet_hours >= config.section("health")["wet_hours"] and self.s.flags.get("got_wet") != self.day:
+                self.s.flags["got_wet"] = self.day
+                self.toast("You're soaked to the skin. Somewhere dry and warm tonight would be wise.", "bad", "rain")
         if res.golden and self.s.flags.get("golden_toast") != self.day:
             self.s.flags["golden_toast"] = self.day
             self.toast("The pot sang. Someone just had the best meal of their life.", "golden", "sparkle")
@@ -622,12 +640,8 @@ class Game:
             self.toast("Your legs go out from under you between the pot and the counter.", "bad", "warning")
             self.fx_collapse()
             return
-        chores = biz.chore_hours(s)
-        if s.ledger.hours_worked < 0.5:
-            chores = 0.0
-        s.world.minute = int(sess.minute + chores * 60)
-        if chores:
-            self.toast(f"Closing up took {chores:g}h: scrubbing, stacking, sweeping.", "info", "broom")
+        s.world.minute = int(sess.minute)
+        self._closing_jobs(s.ledger.hours_worked)
 
     def _record_service(self, sess: biz.ServiceSession) -> None:
         s = self.s
@@ -754,11 +768,24 @@ class Game:
             acts.append(Action("notice_board", "The notice board", "Workers looking for a kitchen.", 0, 0, 0, icon="board",
                                enabled=config.tier(s.business.tier)["max_staff"] > 0,
                                reason="You can't hire at a cart."))
+            if s.player.housing == "cot":
+                inn = config.section("housing")["inn_night"]
+                if health.inn_tonight(s):
+                    acts.append(Action("sleep", "Sleep upstairs", "A warm bed and a dry roof, just for tonight.", 0, 0, 0, icon="moon"))
+                else:
+                    acts.append(Action("inn_bed", "A bed for the night", f"${inn:.0f}. Sleep warm and dry upstairs, just tonight.",
+                                       0, -inn, 0, icon="key", enabled=s.player.cash >= inn, reason="Not enough cash."))
             if s.player.housing == "cot" and s.business.tier >= 1:
                 acts.append(Action("rent_room", "Rent the room upstairs",
                                    f"${config.section('housing')['room']['nightly']:.0f}/night. A real bed.", 0, 0, 0, icon="key"))
         elif loc == "market":
             acts.append(Action("shop_gifts", "Browse the stalls", "Gifts, trinkets, things people love.", 0, 0, 0, icon="bag"))
+            if health.sick(s):
+                hc = config.section("health")
+                acts.append(Action("tonic", "Willow-bark tonic", "The herbalist's cure: bitter, and it works.", 10,
+                                   -hc["tonic_cost"], hc["tonic_energy"], icon="cup",
+                                   enabled="tonic" not in self._today_flags() and s.player.cash >= hc["tonic_cost"],
+                                   reason="One dose a day." if "tonic" in self._today_flags() else "Not enough cash."))
             acts.append(Action("flowers_shop", "Fresh flowers for the shop", "+10% decor, brighter tables.", 15, -8, 0, icon="flower",
                                enabled="flowers_shop" not in self._today_flags() and s.business.decor < 100,
                                reason="The vases are full."))
@@ -810,14 +837,19 @@ class Game:
             return []
         self._spend(a.minutes, a.energy, a.cash, a.label)
         if aid in ("quiet_evening", "journal", "sit_pot", "buy_round", "gossip", "flowers_shop", "read_records",
-                   "watch_barges", "river_walk", "stargaze", "view", "dine_bistro", "evening_with", "thank_staff"):
+                   "watch_barges", "river_walk", "stargaze", "view", "dine_bistro", "evening_with", "thank_staff", "tonic"):
             self._mark_today(aid)
         if aid == "rest":
             self.adjust_hearth(0.5)
             out.append("+8 Energy")
+        elif aid == "tonic":
+            s.player.sick_days = max(0, s.player.sick_days - 1)
+            out.append("The fever loosens its grip" if s.player.sick_days else "The fever breaks")
         elif aid == "quiet_evening":
             hs = config.section("housing")[s.player.housing]
             gain = hs["home_evening_hearth"] + sum(config.furniture(f)["home_hearth"] for f in s.player.furniture)
+            if s.player.housing != "cot":
+                gain += upkeep.decor_sum(s, "hearth", "home")
             self.adjust_hearth(gain)
             out += [f"+{gain:.0f} Hearth", "+6 Energy"]
             self.queue_scene(story.home_moment(self))
@@ -863,6 +895,9 @@ class Game:
             self.queue_scene(story.gossip_scene(self))
         elif aid == "rent_room":
             out += self.rent_room()
+        elif aid == "inn_bed":
+            s.flags["inn_night"] = self.day
+            out.append("Garrick hands you a key for the night")
         elif aid == "flowers_shop":
             s.business.decor = min(100.0, s.business.decor + 10)
             out.append("+10% Decor")
@@ -890,6 +925,344 @@ class Game:
             self.queue_scene(story.bistro_dinner(self))
         return out
 
+    # ---------------------------------------------------------------- upkeep: tidying and projects
+    def at_business(self) -> bool:
+        """Standing where you work (the cot sleeper wakes up at the cart)."""
+        return self.location == "shop" or (self.location == "home" and self.s.player.housing == "cot")
+
+    def upkeep_actions(self) -> list[Action]:
+        s = self.s
+        if self.phase not in ("morning", "free") or not self.at_business():
+            return []
+        out: list[Action] = []
+        e = s.player.energy
+        late = self.hour >= 24
+        mins, en = self.cleanup_cost()
+        if mins:
+            out.append(Action("cleanup", "Clean up everything", self._cleanup_desc(), mins, 0, -en, icon="broom",
+                              enabled=e > min(en, 6) + 1 and not late,
+                              reason="Too tired." if e <= min(en, 6) + 1 else "It's too late for that."))
+        for p in upkeep.projects_here(s):
+            if p["id"] in s.business.projects:
+                continue
+            ok = s.player.cash >= p["cost"] and e > p["energy"] + 1 and not late
+            why = ("Not enough cash." if s.player.cash < p["cost"] else "Too tired." if e <= p["energy"] + 1
+                   else "It's too late for that.")
+            out.append(Action(f"project:{p['id']}", p["name"], p["desc"], p["minutes"], -float(p["cost"]), -float(p["energy"]),
+                              icon=p.get("icon", "hammer"), enabled=ok, reason="" if ok else why))
+        return out
+
+    # ---------------------------------------------------------------- jobs: spills, crumbs, bowls, mud, bins
+    def _staff_free(self, sess) -> list:
+        return [m for m in biz.present_staff(self.s) if m.uid not in sess.busy]
+
+    def _tick_jobs(self, sess, res) -> None:
+        s = self.s
+        for j in jobs.finish_due(s, sess.minute):
+            pass
+        new = jobs.spawn(s, self.rng, res.served, res.arrivals)
+        if new and s.flags.get("jobs_hint") is None:
+            s.flags["jobs_hint"] = self.day
+            self.toast("Somebody's spilled their soup. Click the mess to deal with it yourself, or send a helper. "
+                       "While you're wiping tables, nobody's serving.", "info", "broom")
+        # Staff pick up jobs when the queue lets them; so do friends who've dropped by to help.
+        waiting = jobs.open_jobs(s)
+        q = sess.queue_len
+        for m in self._staff_free(sess):
+            if not waiting:
+                break
+            if q <= config.section("jobs")["staff_auto_queue"] or len(waiting) >= 4:
+                self._start_job(sess, waiting.pop(0), m.uid)
+        dropin = sess.dropin.get("cid") if sess.dropin.get("arrived") and not sess.dropin.get("gone") else None
+        if dropin in ("clara", "sarah") and dropin not in sess.busy:
+            kinds = ("spill", "crumbs", "bins", "mud") if dropin == "clara" else ("dishes", "closing")
+            pick = next((j for j in jobs.open_jobs(s) if j.kind in kinds), None)
+            if pick:
+                self._start_job(sess, pick, dropin)
+
+    def _start_job(self, sess, j, who: str) -> None:
+        mins = jobs.minutes(j)
+        j.who = who
+        j.done_at = (sess.minute if sess else self.minute) + mins
+        if sess:
+            sess.busy[who] = sess.busy.get(who, 0.0) + mins
+
+    def job_options(self, uid: int) -> list[tuple[str, str, bool, str]]:
+        """(who, label, enabled, reason) for a job: do it yourself, or send someone."""
+        j = next((x for x in self.s.business.jobs if x.uid == uid), None)
+        if not j or j.who:
+            return []
+        mins, en = jobs.minutes(j), jobs.energy(j)
+        out = []
+        alone = not biz.present_staff(self.s) and not (self.session and self.session.helpers)
+        warn = " · nobody serves meanwhile" if (self.phase == "service" and alone) else ""
+        busy = self.session.busy.get("player", 0) > 0 if self.session else False
+        out.append(("player", f"{jobs.kind(j.kind)['verb']} yourself ({mins} min, -{en:.0f} energy){warn}",
+                    self.s.player.energy > en + 1 and not busy, "Too tired." if self.s.player.energy <= en + 1 else "You're busy."))
+        if self.phase == "service" and self.session:
+            for m in biz.present_staff(self.s):
+                free = m.uid not in self.session.busy
+                out.append((m.uid, f"Send {m.name} ({mins} min)", free, f"{m.name} is busy."))
+        return out
+
+    def assign_job(self, uid: int, who: str = "player") -> list[str]:
+        s = self.s
+        j = next((x for x in s.business.jobs if x.uid == uid), None)
+        if not j or j.who:
+            raise ValueError("Someone's already on it.")
+        if self.phase not in ("morning", "free", "service") or not self.at_business():
+            raise ValueError("You'd have to be there.")
+        mins, en = jobs.minutes(j), jobs.energy(j)
+        if who == "player":
+            if s.player.energy <= en + 1:
+                raise ValueError("Too tired.")
+            if self.phase == "service" and self.session:
+                if self.session.busy.get("player", 0) > 0:
+                    raise ValueError("You're already busy.")
+                s.player.energy = max(0.0, s.player.energy - en * health.energy_mult(s))
+                self._start_job(self.session, j, "player")
+                return [f"{jobs.kind(j.kind)['verb']} · {mins} min · -{en:.0f} energy"]
+            self._spend(mins, -en)
+            s.business.jobs.remove(j)
+            return [f"{jobs.kind(j.kind)['verb']} · {mins} min · -{en:.0f} energy"]
+        if self.phase != "service" or not self.session:
+            raise ValueError("Your staff have gone home.")
+        m = next((x for x in biz.present_staff(s) if x.uid == who), None)
+        if not m or who in self.session.busy:
+            raise ValueError("They're busy.")
+        self._start_job(self.session, j, who)
+        return [f"{m.name}: {jobs.kind(j.kind)['verb'].lower()}"]
+
+    def _closing_jobs(self, worked: float) -> None:
+        """Closing time: the washing-up joins whatever jobs are left. Staff on shift stay and share it."""
+        s = self.s
+        if worked < 0.5:
+            return
+        chores = biz.chore_hours(s)
+        mins = chores * 60
+        en = chores * config.section("service")["chore_energy_per_hour"]
+        staff = biz.present_staff(s)
+        if staff:
+            share = max(0.2, 1.0 - config.section("jobs")["staff_close_share"] * len(staff))
+            mins, en = mins * share, en * share
+            handled = [j for j in s.business.jobs if not j.who][:3 * len(staff)]
+            s.business.jobs = [j for j in s.business.jobs if j not in handled]
+            names = ", ".join(m.name for m in staff)
+            if handled:
+                self.toast(f"{names} stayed on to clear {len(handled)} job{'s' if len(handled) > 1 else ''}.", "good", "hands")
+        for j in s.business.jobs:
+            j.who, j.done_at = "", -1
+        jobs.add(s, "closing", self.rng, minutes_=int(round(mins / 5) * 5) or 10, energy_=round(en, 1))
+        m_, e_ = self.cleanup_cost()
+        self.toast(f"Closed. The washing-up and the mess are waiting: about {m_ // 60}h{m_ % 60:02d} and {e_:.0f} energy to "
+                   f"clean up. Leave it and it'll still be there in the morning.", "info", "broom")
+
+    def cleanup_cost(self) -> tuple[int, float]:
+        s = self.s
+        m, e = jobs.total_cost(s, [j for j in s.business.jobs if not j.who])
+        for sid, kind in upkeep.dirty_sites(s):
+            info = upkeep.kind_info(kind)
+            m += info["minutes"]
+            e += info["energy"]
+        return int(m), round(e, 1)
+
+    def _cleanup_desc(self) -> str:
+        s = self.s
+        parts = {}
+        for j in s.business.jobs:
+            if not j.who:
+                parts[jobs.label(j)] = parts.get(jobs.label(j), 0) + 1
+        for sid, kind in upkeep.dirty_sites(s):
+            n = upkeep.kind_info(kind)["name"]
+            parts[n] = parts.get(n, 0) + 1
+        return ", ".join(f"{k.lower()}{f' ×{v}' if v > 1 else ''}" for k, v in parts.items())
+
+    def cleanup(self) -> list[str]:
+        """The one big clean: every job and every bit of mess, as far as your energy goes."""
+        s = self.s
+        if self.phase not in ("morning", "free") or not self.at_business():
+            raise ValueError("You'd have to be there.")
+        if self.hour >= 24:
+            raise ValueError("It's too late for that.")
+        todo = [("job", j) for j in s.business.jobs if not j.who] + [("site", x) for x in upkeep.dirty_sites(s)]
+        if not todo:
+            raise ValueError("Nothing to clean.")
+        done, mins_t, en_t = 0, 0, 0.0
+        for kind_, item in todo:
+            if kind_ == "job":
+                m, e = jobs.minutes(item), jobs.energy(item)
+            else:
+                info = upkeep.kind_info(item[1])
+                m, e = info["minutes"], info["energy"]
+            if s.player.energy - e <= 2:
+                break
+            self._spend(m, -e)
+            mins_t += m
+            en_t += e
+            done += 1
+            if kind_ == "job":
+                s.business.jobs.remove(item)
+            else:
+                s.business.mess[item[0]] = 0.0
+        if not done:
+            raise ValueError("Too tired.")
+        left = len(todo) - done
+        out = [f"Cleaned up · {mins_t // 60}h{mins_t % 60:02d} · -{en_t:.0f} energy"]
+        if left:
+            out.append(f"{left} left: you ran out of energy")
+        elif self.s.flags.get("spotless_toast") != self.day:
+            self.s.flags["spotless_toast"] = self.day
+            self.toast("The place is spotless. People notice that kind of thing, even when they don't know they do.",
+                       "good", "sparkle")
+        return out
+
+    # ---------------------------------------------------------------- friends who drop by to help
+    def _roll_dropin(self, sess, helpers: list[str]) -> None:
+        s = self.s
+        dc = config.section("dropins")
+        cands = []
+        for cid in ("clara", "sarah", "victoria"):
+            b = people.bond(s, cid)
+            if not b.met or cid in helpers or b.hurt >= 40:
+                continue
+            p = dc["chance"].get(b.stage, 0.0)
+            if p <= 0 or self.day - s.business.last_dropin.get(cid, -99) < dc["cooldown_days"]:
+                continue
+            cands.append((cid, p))
+        self.rng.shuffle(cands)
+        span = sess.close_hour - sess.open_hour
+        for cid, p in cands:
+            if span >= 3 and self.rng.random() < p:
+                lo, hi = dc["hours"]
+                length = self.rng.uniform(lo, hi)
+                start = self.rng.uniform(sess.open_hour + 0.5, max(sess.open_hour + 0.6, sess.close_hour - length))
+                sess.dropin = {"cid": cid, "start": int(start * 60), "end": int(min(sess.close_hour, start + length) * 60)}
+                s.business.last_dropin[cid] = self.day
+                return
+
+    def _tick_dropin(self, sess) -> None:
+        d = sess.dropin
+        if not d:
+            return
+        from ..content import helpers as helping
+        cid = d["cid"]
+        if not d.get("arrived") and sess.minute >= d["start"]:
+            d["arrived"] = True
+            if cid not in sess.helpers:
+                sess.helpers.append(cid)
+            self.queue_scene(helping.arrive_scene(self, cid))
+        elif d.get("arrived") and not d.get("gone") and sess.minute >= d["end"]:
+            d["gone"] = True
+            if cid in sess.helpers and cid not in [c for c in people.committed(self.s) if people.helping_today(self.s, c)]:
+                sess.helpers.remove(cid)
+            people.apply_facets(self.s, cid, {"comfort": 2, "trust": 2} if cid != "victoria" else {"respect": 2, "trust": 2})
+            self._social(cid, 1.0)
+            people.add_memory(self.s, cid, "Helped out at the shop for an afternoon.", "warm", 1.5, key=f"helped_{self.day}")
+            self.toast(helping.leave_line(self, cid), "love", "heart")
+
+    def tend(self, target: str) -> list[str]:
+        """Deal with a kind of mess ("weeds") or one spot of it ("street_weeds_a")."""
+        s = self.s
+        if self.phase not in ("morning", "free") or not self.at_business():
+            raise ValueError("You'd have to be there.")
+        kinds = config.section("upkeep")["kinds"]
+        dirty = upkeep.dirty_sites(s)
+        sids = [sid for sid, k in dirty if (k == target if target in kinds else sid == target)]
+        if not sids:
+            raise ValueError("Nothing to do there.")
+        kind = next(k for sid, k in dirty if sid == sids[0])
+        info = upkeep.kind_info(kind)
+        mins, en = info["minutes"] * len(sids), info["energy"] * len(sids)
+        if s.player.energy <= en + 1:
+            raise ValueError("Too tired.")
+        if self.hour >= 24:
+            raise ValueError("It's too late for that.")
+        self._spend(mins, -en)
+        for sid in sids:
+            s.business.mess[sid] = 0.0
+        out = [f"{info['verb']} · {mins} min · −{en} energy"]
+        if not upkeep.dirty_sites(s):
+            out.append("Spotless")
+            if self.s.flags.get("spotless_toast") != self.day:
+                self.s.flags["spotless_toast"] = self.day
+                self.toast("The place is spotless. People notice that kind of thing, even when they don't know they do.",
+                           "good", "sparkle")
+        return out
+
+    def do_project(self, pid: str) -> list[str]:
+        s = self.s
+        acts = {a.aid: a for a in self.upkeep_actions()}
+        a = acts.get(f"project:{pid}")
+        if a is None:
+            raise ValueError("Not here.")
+        if not a.enabled:
+            raise ValueError(a.reason)
+        p = upkeep.project(pid)
+        if p["cost"]:
+            self._cash(-float(p["cost"]), "Fittings", p["name"])
+        self._spend(p["minutes"], -float(p["energy"]))
+        s.business.projects.append(pid)
+        self.adjust_hearth(1.0)
+        self.toast(f"Done: {p['name'].lower()}. You stand back and look at it for a long moment.", "good", p.get("icon", "hammer"))
+        return [p["name"], "+1 Hearth"]
+
+    # ---------------------------------------------------------------- decor and layout
+    def decor_catalog(self, where: str) -> list[dict]:
+        s = self.s
+        items = s.business.decor_items if where == "shop" else s.player.decor_items
+        cap = config.section("decor_caps")["max_items"]
+        out = []
+        for d in config.decor_list():
+            if d["where"] not in (where, "both"):
+                continue
+            it = dict(d)
+            it["owned"] = sum(1 for i in items if i.split("#")[0] == d["id"])
+            it["affordable"] = s.player.cash >= d["cost"]
+            it["full"] = len(items) >= cap
+            out.append(it)
+        return out
+
+    def buy_decor(self, did: str, where: str) -> list[str]:
+        s = self.s
+        d = config.decor(did)
+        if d["where"] not in (where, "both"):
+            raise ValueError("That doesn't belong there.")
+        if where == "home" and s.player.housing == "cot":
+            raise ValueError("A cot under the stars has no room for that.")
+        items = s.business.decor_items if where == "shop" else s.player.decor_items
+        if len(items) >= config.section("decor_caps")["max_items"]:
+            raise ValueError("There's no more room.")
+        if s.player.cash < d["cost"]:
+            raise ValueError("Not enough cash.")
+        n = 1 + max([int(i.split("#")[1]) for i in items if i.split("#")[0] == did] or [0])
+        items.append(f"{did}#{n}")
+        self._cash(-float(d["cost"]), "Fittings" if where == "shop" else "Home", d["name"])
+        if where == "home":
+            self.adjust_hearth(0.5)
+        return [f"{d['name']} delivered", "Arrange it where you like"]
+
+    def sell_decor(self, inst: str, where: str) -> list[str]:
+        s = self.s
+        items = s.business.decor_items if where == "shop" else s.player.decor_items
+        if inst not in items:
+            raise ValueError("You don't have that.")
+        d = config.decor(inst.split("#")[0])
+        items.remove(inst)
+        for lay in s.layouts.values():
+            lay.pop(f"decor:{inst}", None)
+        back = round(d["cost"] * 0.5, 2)
+        self._cash(back, "Misc", f"Sold {d['name']}")
+        return [f"Sold the {d['name'].lower()} for ${back:.0f}"]
+
+    def set_layout(self, sid: str, key: str, pos: list) -> None:
+        self.s.layouts.setdefault(sid, {})[key] = [float(pos[0]), float(pos[1]), float(int(pos[2]) % 4)]
+
+    def reset_layout(self, sid: str) -> None:
+        self.s.layouts.pop(sid, None)
+
+    def can_arrange(self) -> bool:
+        return self.phase in ("morning", "free") and (self.at_business() or self.location == "home")
+
     # ---------------------------------------------------------------- people actions
     def person_actions(self, cid: str) -> list[Action]:
         s = self.s
@@ -909,10 +1282,10 @@ class Game:
                            target=cid, enabled=has_any_gift and b.gift_day != self.day,
                            reason="You have nothing to give." if not has_any_gift else "One gift a day."))
         if c.romanceable and b.stage in people.ROMANTIC_STAGES:
-            ok = self.hour <= 22.5 and s.player.energy >= 10 and b.date_day != self.day
+            ok = self.hour <= 21.5 and s.player.energy >= 12 and b.date_day != self.day
             why = ("You've already had tonight together." if b.date_day == self.day
-                   else "Too late tonight." if self.hour > 22.5 else "Too tired.")
-            acts.append(Action("date", "Go on a date", "Now, here, together.", 120, icon="heart", target=cid,
+                   else "Too late tonight." if self.hour > 21.5 else "Too tired.")
+            acts.append(Action("date", "Go on a date", "A whole evening, together.", 170, icon="heart", target=cid,
                                enabled=ok, reason="" if ok else why))
         if c.romanceable and b.stage in ("Friend", "Close") + people.ROMANTIC_STAGES and not s.dating_banned:
             pending = any(ap.cid == cid and ap.status == "pending" for ap in s.appointments)
@@ -1616,6 +1989,23 @@ class Game:
         # Rival.
         notes += self._rival_night()
 
+        # The place gets messier overnight; your body pays for the night you had.
+        weather = s.world.weather
+        notes += jobs.overnight(s)
+        notes += upkeep.night(s, self.rng, led.served, weather)
+        fell_out = s.flags.get("fell_asleep_out") == self.day
+        here_out = self.location in OUTDOORS or (self.location in ("shop", "home") and health.sleeps_outdoors(s))
+        carer = ""
+        if health.sick(s):
+            pid = people.main_partner(s)
+            if pid and people.bond(s, pid).stage in ("Partner", "Engaged", "Married") and people.bond(s, pid).last_contact_day >= self.day - 1:
+                carer = chars.get(pid).name
+                people.apply_facets(s, pid, {"comfort": 2, "trust": 1})
+        was_sick = health.sick(s)
+        notes += health.night(s, self.rng, weather, fell_out, here_out, led.hours_worked, carer)
+        if was_sick:
+            self.adjust_hearth(-1.5)
+
         # Mishaps.
         if self.rng.random() < config.section("events")["night_mishap_chance"] and s.business.tier >= 1:
             mishap = events.mishap(self)
@@ -1637,15 +2027,26 @@ class Game:
         st.cash_history.append(round(s.player.cash, 2))
 
         # Sleep.
-        hs = config.section("housing")[s.player.housing]
+        hs = config.section("housing")["room" if health.inn_tonight(s) else s.player.housing]
         rec = hs["sleep"] + sum(config.furniture(f)["sleep"] for f in s.player.furniture if s.player.housing == "cottage")
+        if s.player.housing != "cot":
+            rec += upkeep.decor_sum(s, "sleep", "home")
         late = max(0.0, self.hour - 24.0)
         rec -= late * 12
+        cold = health.sleep_penalty(s, weather)
+        if cold >= 8 and not fell_out:
+            notes.append("A cold, damp night on the cot. You wake stiff and aching." if weather not in ("Rain", "Storm")
+                         else "Rain drummed on the canvas all night. You barely slept.")
+        rec -= cold
+        if health.sick(s):
+            rec *= 0.85
         if "fell_asleep_out" in s.flags and s.flags["fell_asleep_out"] == self.day:
             rec *= 0.6
         if "collapsed_today" in s.flags and s.flags["collapsed_today"] == self.day:
             rec = max(rec, 70)
         s.player.energy = people.clamp(s.player.energy + rec, 0, s.player.max_energy)
+        if health.sick(s):
+            s.player.energy = min(s.player.energy, config.section("health")["wake_cap"])
 
         report = NightReport(day=self.day, ledger=led, overhead=overhead, interest=interest,
                              energy_before=energy_before, energy_after=s.player.energy,
@@ -1719,6 +2120,10 @@ class Game:
             report.notes.append(f"{fest['name']}! {fest['text']}")
         if clock.weekday(w.day) == "Monday" and w.day > 1:
             self.queue_scene(story.gazette(self))
+        upkeep.ensure(s)
+        if health.sick(s):
+            self.toast(f"You're sick ({s.player.sick_days} day{'s' if s.player.sick_days > 1 else ''}): slower, wearier, and the "
+                       f"soup knows it. A warm bed and a quiet day would help.", "bad", "warning")
         self._story_checks()
         sc = events.roll(self, "dawn")
         if sc:
@@ -1857,6 +2262,7 @@ class Game:
         g.listeners = []
         if g.s.world.phase == "service":
             g.s.world.phase = "morning"
+        upkeep.ensure(g.s)
         return g
 
     def can_save(self) -> bool:

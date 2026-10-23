@@ -997,3 +997,157 @@ def bunting(w=60, seed=80) -> Prop:
             c = cols[(x // 4) % len(cols)]
             v.box(x, y - 2, 0, x + 2, y, 1, vox.flat(c, 6))
     return Prop(v)
+
+
+# ====================================================================== wear, mess and mending
+def weeds(w=14, d=10, seed=81) -> Prop:
+    """Scraggly grass, thistles and dandelions that creep in when nobody pulls them."""
+    v = _v(w, 9, d, seed)
+    rng = np.random.default_rng(seed)
+    for _ in range(int(w * d * 0.45)):
+        x, z = int(rng.integers(0, w)), int(rng.integers(0, d))
+        edge = min(x, z, w - 1 - x, d - 1 - z)
+        h = int(rng.integers(2, 5 + min(3, edge)))
+        c = shade(hx(rng.choice(["#5e7a32", "#6e8a3a", "#7a8a40", "#4e6a2e"])), rng.uniform(-0.2, 0.2))
+        v.box(x, 0, z, x + 1, h, z + 1, c, flags=FLAG_FOLIAGE)
+        if rng.random() < 0.12:
+            v.box(x, h, z, x + 1, h + 1, z + 1, hx(rng.choice(["#f4d04a", "#a87ad8", "#f4f0e0"])), flags=FLAG_FOLIAGE)
+    return Prop(v)
+
+
+def litter(w=10, d=8, seed=82) -> Prop:
+    """Napkins, a crushed cup, a fish bone, crumbs: what a busy day leaves behind."""
+    v = _v(w, 2, d, seed)
+    rng = np.random.default_rng(seed)
+    for _ in range(int(w * d * 0.12)):
+        x, z = int(rng.integers(0, w - 1)), int(rng.integers(0, d - 1))
+        c = hx(rng.choice(["#efe8dc", "#d8c8a8", "#c8a070", "#e8e0d0", "#a86a4a", "#f4f0e8"]))
+        ww, dd = int(rng.integers(1, 3)), int(rng.integers(1, 3))
+        v.box(x, 0, z, x + ww, 1, z + dd, c)
+        if rng.random() < 0.15:
+            v.box(x, 1, z, x + 1, 2, z + 1, shade(c, -0.2))
+    return Prop(v)
+
+
+def puddle(w=14, d=9, seed=83) -> Prop:
+    v = _v(w, 1, d, seed)
+    X, Z = np.meshgrid(np.arange(w) + 0.5, np.arange(d) + 0.5, indexing="ij")
+    rng = np.random.default_rng(seed)
+    r = ((X - w / 2) / (w / 2)) ** 2 + ((Z - d / 2) / (d / 2)) ** 2 + rng.uniform(-0.15, 0.15, X.shape)
+    mask = (r < 1.0)[:, None, :]
+    v.mask_fill(mask, (0, 0, 0), vox.water("#4a5a5e"), flags=FLAG_WATER)
+    return Prop(v)
+
+
+def spill(w=8, d=6, col="#8a5a2e", seed=84) -> Prop:
+    """A sticky stain on the floorboards (soup, cider, something)."""
+    v = _v(w, 1, d, seed)
+    X, Z = np.meshgrid(np.arange(w) + 0.5, np.arange(d) + 0.5, indexing="ij")
+    rng = np.random.default_rng(seed)
+    r = ((X - w / 2) / (w / 2)) ** 2 + ((Z - d / 2) / (d / 2)) ** 2 + rng.uniform(-0.3, 0.3, X.shape)
+    v.mask_fill((r < 0.9)[:, None, :], (0, 0, 0), vox.flat(col, 10))
+    return Prop(v)
+
+
+def cobweb(s=10, seed=85) -> Prop:
+    """Grey threads strung across a corner (modelled against the walls at x=0, z=0)."""
+    v = _v(s, s, s, seed)
+    c = vox.flat("#d8d8dc", 6)
+    for t in range(s):
+        v.box(t, s - 1 - t, 0, t + 1, s - t, 1, c)
+        v.box(0, s - 1 - t, t, 1, s - t, t + 1, c)
+        v.box(t, s - 1, t, t + 1, s, t + 1, c)
+    for k in range(2, s, 3):
+        for t in range(k):
+            v.box(k - t, s - 1, t, k - t + 1, s, t + 1, c)
+    return Prop(v)
+
+
+def leaf_pile(w=14, d=10, seed=86) -> Prop:
+    v = _v(w, 4, d, seed)
+    rng = np.random.default_rng(seed)
+    for _ in range(int(w * d * 0.8)):
+        x, z = int(rng.integers(0, w)), int(rng.integers(0, d))
+        cx, cz = abs(x - w / 2) / (w / 2), abs(z - d / 2) / (d / 2)
+        h = max(1, int(3.5 * (1 - max(cx, cz)) + rng.uniform(-0.5, 0.8)))
+        c = hx(rng.choice(["#c8642a", "#e0902e", "#b0442a", "#d8b03a", "#8a5a2a"]))
+        v.box(x, 0, z, x + 1, h, z + 1, shade(c, rng.uniform(-0.15, 0.15)), flags=FLAG_FOLIAGE)
+    return Prop(v)
+
+
+def snow_drift(w=16, d=10, seed=87) -> Prop:
+    v = _v(w, 4, d, seed)
+    X, Z = np.meshgrid(np.arange(w) + 0.5, np.arange(d) + 0.5, indexing="ij")
+    hgt = 3.5 * (1 - ((X - w / 2) / (w / 2)) ** 2) * (1 - ((Z - d / 2) / (d / 2)) ** 2)
+    for y in range(4):
+        v.mask_fill((hgt > y + 0.3)[:, None, :], (0, y, 0), vox.flat("#eef2f8", 6))
+    return Prop(v)
+
+
+def broken_bench(w=18, seed=88) -> Prop:
+    """The old bench: a plank missing, one leg gone, sagging."""
+    b = bench(w, back=True, seed=seed)
+    v = b.vol
+    sx, sy, sz = v.shape
+    v.clear(w // 2 - 2, 0, 0, w // 2 + 3, sy, sz)
+    v.clear(0, 0, 0, 3, 4, sz)
+    return Prop(v)
+
+
+def tarp(w=16, d=22, col="#6a7a5a", seed=89) -> Prop:
+    """An oilcloth tarp on two poles over the cot."""
+    v = _v(w, 14, d, seed)
+    pole = vox.flat(WOOD_D, 3)
+    for z in (0, d - 1):
+        v.box(0, 0, z, 1, 13, z + 1, pole)
+        v.box(w - 1, 0, z, w, 9, z + 1, pole)
+    for x in range(w):
+        y = 13 - int(x * 4 / w)
+        v.box(x, y, 0, x + 1, y + 1, d, vox.cloth(col, "#5a6a4a", 3))
+    return Prop(v)
+
+
+def gravel_path(w=12, d=30, seed=90) -> Prop:
+    v = _v(w, 1, d, seed)
+    v.box(0, 0, 0, w, 1, d, vox.cobble("#b8ac98", seed))
+    v.box(0, 0, 0, 1, 1, d, vox.stone("#8a8070", 2))
+    v.box(w - 1, 0, 0, w, 1, d, vox.stone("#8a8070", 2))
+    return Prop(v)
+
+
+def job_prop(kind: str) -> Prop:
+    """What a job looks like in the place (each fits in a 6x6 footprint, sitting at its anchor)."""
+    if kind == "spill":
+        return spill(6, 5, "#9a5a2a", seed=93)
+    if kind == "crumbs":
+        return litter(7, 6, seed=94)
+    if kind == "mud":
+        v = _v(8, 1, 8, 95)
+        rng = np.random.default_rng(95)
+        for i in range(5):
+            x, z = int(rng.integers(0, 6)), i + int(rng.integers(0, 2))
+            v.box(x, 0, z, x + 2, 1, z + 1, vox.flat("#5a4230", 8))
+        return Prop(v)
+    if kind in ("dishes", "closing"):
+        v = _v(6, 5, 5, 96)
+        for i, (x, z) in enumerate(((0, 0), (3, 1), (1, 2))):
+            for k in range(2 + i % 2):
+                v.box(x, k, z, x + 3, k + 1, z + 3, vox.flat("#e6dccb" if k % 2 == 0 else "#b8a890", 6))
+            v.box(x + 1, 2 + i % 2, z + 1, x + 2, 3 + i % 2, z + 2, vox.flat("#8a6a3a", 6))
+        return Prop(v)
+    if kind == "bins":
+        return stack_junk(seed=97)
+    return litter(6, 6, seed=98)
+
+
+def stack_junk(seed=91) -> Prop:
+    """An overflowing bin: sacks, a broken crate, peelings."""
+    v = _v(10, 10, 8, seed)
+    v.box(0, 0, 0, 8, 7, 7, vox.planks("#6a5a4a", "y", 2))
+    v.box(1, 1, 1, 7, 7, 6, vox.flat("#3a3028", 3))
+    rng = np.random.default_rng(seed)
+    for _ in range(14):
+        x, z = int(rng.integers(0, 9)), int(rng.integers(0, 7))
+        y = int(rng.integers(6, 9))
+        v.box(x, y, z, x + 2, y + 1, z + 1, hx(rng.choice(["#c8b088", "#8a6a3a", "#e8d8b0", "#7a8a3a", "#a83a2a"])))
+    return Prop(v)

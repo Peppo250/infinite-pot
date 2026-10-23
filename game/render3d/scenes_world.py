@@ -18,6 +18,7 @@ from .scenes_town import _table_with_chairs
 def market() -> SceneBuilder:
     SX, SY, SZ = 124, 70, 100
     b = SceneBuilder("market", (SX, SY, SZ), "exterior", ground=8, seed=21)
+    b.meta["surround"] = "town"
     g = 8
     kit.ground(b, vox.cobble("#8c8070"))
     for i, (x, w, wall, roof, h) in enumerate(((0, 34, "#dcc8a4", "#7a3a2e", 30), (36, 28, "#c8b8a0", "#4a5a6a", 36),
@@ -335,5 +336,7 @@ def town_map() -> SceneBuilder:
         b.put(P.tree(14, 5, seed=80 + s), x, z=z)
     b.camera((SX * 0.5, 10, SZ * 0.52), 124)
     b.meta.update({"music": "", "view": "valley"})
-    b.meta["fx"] = {"mist": 0.4, "dof": 0.3}
+    b.meta["fx"] = {"mist": 0.0, "dof": 0.15, "ring_blur": 0.25}
+    b.meta["surround"] = "table"
+    b.meta["backdrop"] = "#1c120e"
     return b

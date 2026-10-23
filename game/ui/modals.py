@@ -224,7 +224,11 @@ class BusinessModal(Panel):
     def fittings(self) -> None:
         g = self.ctrl.game
         s = g.s
-        self._add(label("Fittings stay with you as you grow. Each one changes something you can feel.", 21, theme.MUTED))
+        self._add(label("Fittings stay with you as you grow. Each one changes something you can feel, and the ones that "
+                        "stand on the floor can be moved wherever you like (press E at the business).", 21, theme.MUTED))
+        dec = PixelButton("Decor & arranging", "brush", "Plants, lanterns, benches: small pieces you place yourself")
+        dec.clicked.connect(lambda: self.ctrl.open_modal("decor", tab=0))
+        self._add(dec)
         for u in g.available_upgrades():
             eff = []
             if u.get("appeal"):
@@ -247,7 +251,7 @@ class BusinessModal(Panel):
                 eff.append(f"{u['energy'] * 100:.0f}% fatigue")
             sub = f"{u['desc']}  [{', '.join(eff)} · upkeep ${u['upkeep']:.1f}/night]"
             if u["owned"]:
-                b = PixelButton(f"✓ {u['name']}", "check", sub)
+                b = PixelButton(f"★ {u['name']}", "check", sub)
                 b.setEnabled(False)
                 b.reason = "Installed"
             else:
@@ -393,10 +397,13 @@ class HomeModal(Panel):
             body.add(b)
         else:
             body.add(label("FURNISHING", 10, theme.GOLD, kind="title"))
+            dec = PixelButton("Decor & arranging", "brush", "Small pieces for home, and moving everything around", accent=False)
+            dec.clicked.connect(lambda: ctrl.open_modal("decor", tab=1))
+            body.add(dec)
             for f in config.furniture_list():
                 owned = f["id"] in s.player.furniture
                 sub = f"{f['desc']}  [sleep +{f['sleep']}, quiet evenings +{f['home_hearth']}, dates +{f['date'] * 100:.0f}%]"
-                b = PixelButton(("✓ " if owned else "") + f"{f['name']}" + ("" if owned else f" — ${f['cost']:,.0f}"), "home", sub)
+                b = PixelButton(("★ " if owned else "") + f"{f['name']}" + ("" if owned else f" — ${f['cost']:,.0f}"), "home", sub)
                 b.setEnabled(not owned and s.player.cash >= f["cost"])
                 b.reason = "In your home" if owned else "Not enough cash"
                 b.clicked.connect(_msg(ctrl, lambda fid=f["id"]: g.buy_furniture(fid)))
@@ -490,7 +497,7 @@ class JournalModal(Panel):
         mems.sort(key=lambda x: -x[0])
         if not mems:
             self._ink("No memories yet. They're made after closing time.")
-        icon = {"joy": "♥", "tender": "♥", "warm": "☼", "proud": "★", "amused": "✦", "sad": "☂", "hurt": "✗", "angry": "✗"}
+        icon = {"joy": "♥", "tender": "♥", "warm": "♦", "proud": "★", "amused": "♪", "sad": "•", "hurt": "▲", "angry": "▲"}
         for day, cid, m in mems[:60]:
             col = theme.INK if m.feeling not in ("hurt", "angry", "sad") else QColor(140, 40, 40)
             self._ink(f"<b>Day {day}</b> · {chars.get(cid).name} {icon.get(m.feeling, '•')} <i>“{m.text}”</i>", 21, col)
@@ -644,7 +651,7 @@ class GazetteModal(Panel):
         body.add(label(gz.get("headline", "").upper(), 16, theme.INK, kind="title"))
         body.add(label(f"<i>{gz.get('sub', '')}</i>", 24, QColor(70, 50, 40)))
         for it in gz.get("items", []):
-            body.add(label(f"■ {it}", 22, theme.INK))
+            body.add(label(f"♦ {it}", 22, theme.INK))
         body.stretch()
 
 
@@ -680,11 +687,11 @@ class SettingsModal(Panel):
         body.add(hrow(label("Text speed", 22, theme.CREAM), ts))
         for key, name in (("bloom", "Bloom & glow"), ("rays", "Light rays"), ("dof", "Depth of field"), ("grain", "Film grain"),
                           ("fullscreen", "Fullscreen")):
-            b = PixelButton(("✓ " if settings.get(key, True) else "✗ ") + name, "gear")
+            b = PixelButton(("[on]  " if settings.get(key, True) else "[off] ") + name, "gear")
 
             def toggle(_=False, k=key, btn=b, nm=name):
                 settings[k] = not settings.get(k, True)
-                btn.setText(("✓ " if settings[k] else "✗ ") + nm)
+                btn.setText(("[on]  " if settings[k] else "[off] ") + nm)
                 on_change(settings)
             b.clicked.connect(toggle)
             body.add(b)
@@ -721,3 +728,78 @@ class PauseModal(Panel):
             b.clicked.connect(cb)
             self.lay.addWidget(b)
         self.lay.addStretch(1)
+
+
+class DecorModal(Panel):
+    """Pieces to buy and place yourself: for the business, and for home."""
+
+    def __init__(self, ctrl: "GameScreen", tab: int = 0) -> None:
+        super().__init__(kind="dark")
+        self.ctrl = ctrl
+        _title_row(self, "DECOR & ARRANGING", ctrl.close_modal)
+        self.tabs = Tabs(["For the business", "For home"], ["shop", "home"])
+        self.lay.addWidget(self.tabs)
+        self.body = ScrollColumn()
+        self.lay.addWidget(self.body, 1)
+        self.tabs.changed.connect(self.show_tab)
+        self.tabs.select(min(tab, 1))
+        self.show_tab(self.tabs.index)
+
+    def show_tab(self, i: int) -> None:
+        self.body.clear()
+        g = self.ctrl.game
+        s = g.s
+        where = "shop" if i == 0 else "home"
+        items = s.business.decor_items if where == "shop" else s.player.decor_items
+        cap = config.section("decor_caps")["max_items"]
+        if where == "home" and s.player.housing == "cot":
+            self.body.add(label("You sleep on a cot behind the cart. Decor needs walls: rent the room above the Copper Kettle, "
+                                "or buy a cottage.", 22, theme.MUTED))
+            self.body.stretch()
+            return
+        here = (where == "shop" and g.at_business()) or (where == "home" and g.location == "home" and s.player.housing != "cot")
+        self.body.add(label(f"Everything you buy turns up in the room, and you can move it anywhere: "
+                            f"press <b>E</b> or <b>Arrange the space</b> when you're there. "
+                            f"{len(items)}/{cap} pieces.", 21, theme.MUTED))
+        if here and g.can_arrange():
+            b = PixelButton("Arrange the space now", "hands", "Pick things up, turn them, put them down", accent=True)
+            b.clicked.connect(lambda: (self.ctrl.close_modal(), self.ctrl.start_arrange()))
+            self.body.add(b)
+        eff_key = "ambience" if where == "shop" else "hearth"
+        tot = upkeep_decor_sum(s, eff_key, where)
+        capv = config.section("decor_caps")[eff_key]
+        self.body.add(label(("Ambience" if where == "shop" else "Quiet-evening Hearth") +
+                            f" from decor: <b>+{tot:.2f}</b> (up to +{capv:.2f})", 21, theme.CREAM))
+        for d in g.decor_catalog(where):
+            eff = []
+            if d.get("ambience") and where == "shop":
+                eff.append(f"ambience +{d['ambience']:.3f}")
+            if d.get("evening_appeal") and where == "shop":
+                eff.append(f"+{d['evening_appeal'] * 100:.0f}% after dusk")
+            if d.get("hearth") and where == "home":
+                eff.append(f"evenings +{d['hearth']:.2f} Hearth")
+            if d.get("sleep") and where == "home":
+                eff.append(f"sleep +{d['sleep']}")
+            owned = f" · you have {d['owned']}" if d["owned"] else ""
+            b = PixelButton(f"{d['name']} — ${d['cost']:,.0f}", "brush", f"{d['desc']}  [{', '.join(eff) or 'looks nice'}]{owned}")
+            ok = d["affordable"] and not d["full"]
+            b.setEnabled(ok)
+            b.reason = "No more room" if d["full"] else "Not enough cash"
+            b.clicked.connect(_msg(self.ctrl, lambda did=d["id"], w=where: g.buy_decor(did, w)))
+            self.body.add(b)
+        if items:
+            self.body.add(label("SELL BACK (HALF PRICE)", 10, theme.GOLD, kind="title"))
+            for inst in items:
+                try:
+                    d = config.decor(inst.split("#")[0])
+                except KeyError:
+                    continue
+                b = PixelButton(f"Sell the {d['name'].lower()}", "coin", f"+${d['cost'] * 0.5:.0f}")
+                b.clicked.connect(_msg(self.ctrl, lambda it=inst, w=where: g.sell_decor(it, w)))
+                self.body.add(b)
+        self.body.stretch()
+
+
+def upkeep_decor_sum(s, key: str, where: str) -> float:
+    from ..core import upkeep
+    return upkeep.decor_sum(s, key, where)

@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from typing import Optional
 
 from .core import business as biz
-from .core import config, people
+from .core import config, health, people
 from .core.game import Game
 from .core.scenes import Beat, ScenePlayer
 from .content import characters as chars
@@ -40,13 +40,15 @@ class Strategy:
     loans: bool = False
     stop_tier: int = 4
     retire_needs_marriage: bool = True
+    mind_energy: bool = True
+    upkeep: bool = True
 
 
 STRATEGIES = {
     "balanced": Strategy("balanced"),
     "grinder": Strategy("grinder", open_hour=7, close_hour=23, tones=("ambitious", "honest", "witty", "warm", "reserved", "flirty"),
                         romance=None, social=False, friends=(), day_off="", delegate=False, feed_kids=False, retire=True,
-                        cottage=False, marry=False, price_bias=0.15),
+                        cottage=False, marry=False, price_bias=0.15, mind_energy=False, upkeep=False),
     "workaholic": Strategy("workaholic", open_hour=7, close_hour=20, tones=("ambitious", "honest", "witty", "warm", "reserved", "flirty"),
                            romance=None, social=False, friends=(), day_off="", delegate=True, feed_kids=False, marry=False, price_bias=0.1),
     "romantic": Strategy("romantic", open_hour=9, close_hour=16, romance="sarah", friends=("barnaby", "lily", "garrick")),
@@ -160,14 +162,36 @@ class Bot:
             if pr.status == "pending" and pr.due_day == g.day and pr.key == "short_day":
                 close = min(close, 16.5)
         close = max(close, st.open_hour + 2)
+        if mode == "work" and st.mind_energy:
+            # Close before you drop: a day at the pot early on empties you.
+            close = min(close, st.open_hour + self.affordable_hours())
+            close = max(close, st.open_hour + 2)
+        self.tidy()
         g.start_day(mode, st.open_hour, close)
         self.play_scenes()
         while g.phase == "service":
             g.service_tick()
             self.play_scenes()
+            self.service_jobs()
         self.play_scenes()
         if g.phase == "free":
+            self.tidy()
             self.evening()
+        if g.phase == "free" and self.st.mind_energy and g.s.player.housing == "cot" and health.sleeps_outdoors(g.s):
+            from .core.clock import season
+            bad = g.s.world.weather in ("Rain", "Storm", "Snow", "Fog") or season(g.day) == "Winter"
+            inn = config.section("housing")["inn_night"]
+            if bad and g.s.player.cash >= inn + 20:
+                if g.location != "tavern" and g.can_travel("tavern")[0]:
+                    g.travel("tavern")
+                    self.play_scenes()
+                if g.phase == "free" and g.location == "tavern":
+                    g.do_action("inn_bed")
+        if g.phase == "free" and g.location == "tavern" and health.inn_tonight(g.s):
+            rep = g.sleep()
+            self.res.min_cash = min(self.res.min_cash, g.s.player.cash)
+            self.play_scenes()
+            return
         if g.phase == "free":
             if g.location != "home":
                 if g.location == "shop" and g.s.player.housing == "cot":
@@ -183,6 +207,42 @@ class Bot:
                          f"hearth {g.s.player.hearth:5.1f} en {g.s.player.energy:5.1f} served {led.served:3d} "
                          f"away {led.turned_away:3d} hrs {led.hours_worked:4.1f} tier {g.s.business.tier}")
             self.play_scenes()
+
+    def service_jobs(self) -> None:
+        """When the queue is empty, a sensible owner wipes a table rather than stand idle."""
+        g = self.g
+        if g.phase != "service" or not g.session or not self.st.upkeep:
+            return
+        from .core import jobs
+        waiting = jobs.open_jobs(g.s)
+        if waiting and g.session.queue_len == 0 and g.s.player.energy > 25 and "player" not in g.session.busy:
+            g.assign_job(waiting[0].uid, "player")
+
+    def affordable_hours(self) -> float:
+        g = self.g
+        s = g.s
+        t = biz.tier_cfg(s)
+        n = len(biz.present_staff(s))
+        relief = 1.0 / (1.0 + config.section("service")["staff_energy_relief"] * n)
+        rate = t["energy_per_hour"] * 0.95 * relief * (1.0 + biz.upgrade_sum(s, "energy")) * health.energy_mult(s, s.world.weather)
+        chores = biz.chore_hours(s) * config.section("service")["chore_energy_per_hour"] * health.energy_mult(s)
+        spare = s.player.energy - 30 - chores   # keep enough for the clean-up and the walk home
+        return max(2.0, int(spare / max(0.5, rate) * 2) / 2)
+
+    def tidy(self) -> None:
+        """Deal with the mess and do the cheap projects, when there's energy to spare."""
+        g, st = self.g, self.st
+        if not st.upkeep:
+            return
+        if g.phase in ("morning", "free") and g.at_business():
+            m, e = g.cleanup_cost()
+            if m and g.s.player.energy > e + (22 if g.phase == "free" else 45):
+                g.cleanup()
+        for a in g.upkeep_actions():
+            if not a.enabled:
+                continue
+            if a.aid.startswith("project:") and g.phase == "morning" and g.s.player.energy > 72                     and -a.cash <= g.s.player.cash - st.cash_buffer and g.hour < 7.5:
+                g.do_project(a.aid[8:])
 
     def manage(self) -> None:
         g, st = self.g, self.st
@@ -203,7 +263,8 @@ class Bot:
                 self.play_scenes()
             elif st.loans and cost and s.business.reputation >= {1: 0, 2: 30, 3: 42, 4: 55}.get(s.business.tier + 1, 99):
                 room = g.loan_limit() - s.loan.balance
-                need = cost + 40 - s.player.cash
+                nt = config.tier(s.business.tier + 1)
+                need = cost + 40 + 2 * (nt["rent"] + nt["utilities"]) - s.player.cash
                 if 0 < need <= room:
                     g.take_loan(need)
                     g.upgrade_tier()

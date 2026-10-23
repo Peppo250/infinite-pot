@@ -27,7 +27,7 @@ python main.py --sim         # watch the balance bots play 120-day games
 ```
 
 The UI skin and audio live in `assets/`; dioramas are built from code on first visit and cached as meshes in
-`assets/gen/vox/` (rebuilt automatically whenever their source changes).
+`assets/gen/vox2/` (rebuilt automatically whenever their source changes).
 
 ```bash
 python -m tools.assetgen.build                 # UI skin, ambience and every diorama
@@ -38,11 +38,37 @@ python tools/voxservice.py outdir              # each business tier mid-service
 
 ## How it plays
 
-**The day is a clock.** Mornings you plan: set your opening and closing hours, your price, staff, fittings, the bank.
+**The day is a clock, and your body keeps it.** Mornings you plan: set your opening and closing hours, your price,
+staff, fittings, the bank.
 Service runs in real time (pause / 1× / 2× / 4×): customers walk in, queue, sit, eat and pay; coins rise from the
 tables; the pot sings when you're happy. After closing (and the chores — fittings like the dishwasher *buy back your
 evening*), the town is yours until bedtime: the Copper Kettle, Market Row, the Hall of Records, the docks, Willow
 Bridge, Lantern Hill. Every trip takes twenty minutes. Every conversation, date, drink or quiet evening costs time.
+Early on, a day at the cart empties you, so you learn to close before you drop.
+
+**Somebody has to serve.** While you work, jobs turn up in the place itself: a spill on one of the tables, crumbs
+by a seat, dirty bowls piling on the counter, mud at the door when it rains, the bin overflowing. Each one costs you
+custom (a sticky table loses its seats, no clean bowls slows the pot) until someone deals with it. Click it and do it
+yourself (and while you're wiping a table, nobody's serving) or send one of your staff, who also pick jobs up on
+their own when the queue is short. At closing, the washing-up and anything left wait for one *Clean up* button that
+costs time and energy by how much there is; leave it and it's all still there in the morning, worse. At the cart
+you do everything yourself; with staff it gets easier.
+
+**The place needs keeping.** Your first pitch is overgrown and littered. Weeds creep back, rain leaves puddles,
+autumn buries the lane in leaves and winter in snow; cobwebs come with a roof. Mess shows up in the scene and costs
+you custom until you click it and deal with it. One-off
+projects stay done: clear the verge, mend the old bench (three more seats), lay a gravel path, rig a tarp over
+the cot, scrub the flagstones, fix the floorboards, wax the floors, hang curtains. Let a shop go filthy and the
+health inspector comes calling.
+
+**Sleep warm.** A night on the cot in the rain, the snow or the winter cold can give you a fever: two days of slow
+hands, short breath and worse soup. A bed at the Copper Kettle for the night, a tarp, a real room, a quiet day
+off, the herbalist's tonic or a partner who takes care of you will see you right.
+
+**Make it yours.** Every fitting and piece of furniture that stands on the floor can be picked up, turned and put
+down anywhere (press `E` at your business or at home), and fifteen decor pieces (plants, lanterns, benches, a
+grandfather clock, an armchair, an easel...) arrive in the room for you to place. Seats, lamps and people's spots
+move with the furniture, and every place remembers its layout.
 
 **The duality is mechanical, not just thematic.**
 - **Hearth** (your life) is fed by people, rest, kept promises and days off, and drained by overwork, loneliness and
@@ -55,6 +81,11 @@ Bridge, Lantern Hill. Every trip takes twenty minutes. Every conversation, date,
 
 **Five tiers**: pushcart → food cart → market stall → shop → The Hearth & Cauldron. Bigger means more customers,
 higher prices — and rent, wages and upkeep that arrive every night whether anyone came or not.
+
+**Friends drop by.** Now and then Clara, Sarah or Victoria turns up mid-service to lend a hand, each in her own way:
+Clara wipes tables and sweeps, Sarah takes the queue and the washing-up, Victoria works the street and brings in the
+barge crews. Dates are whole evenings: the place, two real conversations that don't repeat, and a goodnight that fits
+how far you've come.
 
 **People** have four facets (trust, comfort, spark, respect), moods, memories, schedules and needs. Every choice in
 conversation has a *tone* (warm, witty, honest, ambitious, flirty, reserved) and each person hears tones differently —
@@ -71,13 +102,20 @@ whole you are.
 *The Little Cart*, *Lonely Success*, *The Pot Still Simmers* — or the pot is taken, or your body makes the decision
 for you.
 
-**Places**: fifteen hand-built voxel dioramas: your business at every tier (the handcart and kiosk on Lamp Street,
+**Places**: fifteen hand-built voxel dioramas, each set in the town around it (the lanes, fields, trees and
+houses carry on past the edge, hazed and out of focus): your business at every tier (the handcart and kiosk on Lamp Street,
 the market stall, the shop, the restaurant), the Copper Kettle, Market Row, the Hall of Records, Willowrun Docks,
 Willow Bridge, Lantern Hill, Bistro Gourmet, your rented room, Willow Cottage (furnished piece by piece as you buy
 it) and its porch, and a miniature model of the town that serves as the map.
 
 **Controls**: mouse for everything; `Space`/`Enter` advance dialogue, `1–9` choose; during service `Space` pauses and
-`1`/`2`/`3` set speed; `M` map, `J` journal, `B` business, `H` home, `Esc` menu, `F11` fullscreen.
+`1`/`2`/`3` set speed; `M` map, `J` journal, `B` business, `H` home, `E` arrange the space (then `R` / right-click /
+wheel to turn, `Esc` to put back, `Enter` when done), `F10` sandbox, `Esc` menu, `F11` fullscreen.
+
+**Sandbox (for testing)**: *Sandbox* on the title screen, or `F10` in game, jumps to any stage of the game with any
+numbers: business tier, home, day, hour, weather, cash, energy, Hearth, standing, staff, sickness, a partner at any
+stage, fittings, furniture, decor, mess, projects, the rival. Presets cover day one, the food cart, the stall, the
+shop, the restaurant and a winter on the cot. Sandbox games never overwrite your autosave.
 
 ## Architecture
 
@@ -85,13 +123,16 @@ it) and its porch, and a miniature model of the town that serves as the map.
 main.py                 entry point (GL capability check, first-run asset build)
 game/
   data/balance.json     every number in the economy — the single source of truth
-  core/                 pure simulation, no Qt: state, business, people, clock, scenes, game, serde
+  core/                 pure simulation, no Qt: state, business, people, clock, scenes, game, serde,
+                        upkeep (mess, projects, decor), health (sickness), debug (the sandbox)
   content/              the writing: characters, story beats, heart events, dates, dialogue, events,
                         the rival, the Gazette, endings
   render3d/             the voxel renderer:
     vox.py, voxmesh.py    voxel volumes, texel materials, face meshing with baked ambient occlusion
     props.py, kit.py      75 voxel props; room shells, windows, houses, ground slabs, rivers
     scenes_*.py           the 15 dioramas (business tiers, town, home, the map)
+    surround.py           the land beyond each diorama, hazed and blurred
+    layout.py, decor.py   movable furniture (transforms, fit checks, placement) and decor pieces
     character.py, rig.py  voxel people from each character's look, posed per frame (walk, sit, eat, stir)
     engine.py, glsl.py    moderngl pipeline: shadow map, lit HDR pass, sky, post-processing
     lighting.py           time of day and weather -> sun/moon, ambient, lamps, mist, grading
@@ -108,7 +149,9 @@ tests/                  content lint, economy, relationships, flow, saves, playt
 ```
 
 **Rendering**: each diorama is one static mesh of visible voxel faces with per-vertex ambient occlusion, plus
-"gated" meshes for things that come and go (upgrades, furniture, the lamplit windows that fade in at dusk). Interiors
+"gated" meshes for things that come and go (upgrades, mess, projects, the lamplit windows that fade in at dusk),
+movable furniture drawn with its own transform, and a coarse ring of land around it that the shader hazes and the
+post pass blurs. Interiors
 have invisible walls and roofs that still cast shadows, so daylight only enters through the windows. A frame renders
 a 2048² sun/moon shadow map, then a lit HDR pass (hemispheric sky/ground ambient, PCF shadows, 32 point lights,
 emission, soft contact shadows under people, water with fresnel sky reflection and lamp glints, foliage that sways in
@@ -121,10 +164,12 @@ tiny interpreter (`core/scenes.py`) plays — the same way for the UI, the bots 
 ## Tests
 
 ```bash
-python -m pytest            # ~400 tests, ~30 s
+python -m pytest            # ~425 tests, ~35 s
 ```
 
 Includes a content linter that plays every scene down every branch, balance guard-rails driven by bot playthroughs
 (each strategy must reach its ending; no strategy may break the economy), save/load and determinism checks, headless
 rendering of every diorama at every hour and weather (checked for corrupted pixels), layout checks that nobody stands
-inside the furniture, picking, voxel portraits, and a UI soak test that plays three weeks through the interface.
+inside the furniture, picking, voxel portraits, upkeep, sickness, decor and furniture layouts (every movable piece
+fits somewhere and can be moved), the sandbox, and UI tests that play three weeks and a sandbox session through the
+interface.

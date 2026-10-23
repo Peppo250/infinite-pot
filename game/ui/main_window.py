@@ -56,7 +56,8 @@ class MainWindow(QMainWindow):
         self.mode = "title"
         audio.AUDIO.init()
         self.apply_settings(self.settings)
-        QTimer.singleShot(0, self.show_title)
+        # Show the title once the event loop runs, unless a game has already been started by then.
+        QTimer.singleShot(0, lambda: self.show_title() if self.mode == "title" else None)
 
     # ------------------------------------------------------------ settings
     def _settings_path(self) -> str:
@@ -179,10 +180,31 @@ class MainWindow(QMainWindow):
         os.replace(tmp, self._slot_path(i))
 
     def autosave(self, g: Game) -> None:
+        if g.s.flags.get("sandbox"):
+            return   # sandbox games never overwrite a real story
         try:
             self.save_to(g, 0)
         except OSError:
             pass
+
+    def autosave_quiet(self, g: Game) -> None:
+        """Save now if this is a moment that can be saved (after rearranging furniture, say)."""
+        if g.can_save():
+            self.autosave(g)
+
+    # ------------------------------------------------------------ sandbox
+    def open_sandbox(self) -> None:
+        from .debug_panel import DebugModal
+        host = self.game_screen.modal
+        host.open(DebugModal(self.game_screen, live=False, on_start=self.start_sandbox), (0.7, 0.9))
+        host.show()
+        host.raise_()
+
+    def start_sandbox(self, opts: dict) -> None:
+        from ..core import debug
+        self.game_screen.modal.close_modal(silent=True)
+        g = debug.new_game(opts, name="Tester")
+        self._enter_game(g, fresh=False)
 
     def load_from(self, i: int) -> Optional[Game]:
         try:

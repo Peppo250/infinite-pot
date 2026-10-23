@@ -10,6 +10,8 @@ flags), and metadata in world units:
     walk      {door: [[x, z]...], queue: [[x, z]...]}
     hotspots  [{id label action box:[x0 y0 z0 x1 y1 z1] requires?}]
     particles [{kind x y z ...}]
+    movables  furniture the player can pick up and rearrange: each is its own small
+              mesh whose seats, spots and lights travel with it (see movable())
     camera    {target:[x y z], zoom}
     ground    floor height actors stand on
 
@@ -21,11 +23,12 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+from contextlib import contextmanager
 from typing import Callable, Optional
 
 import numpy as np
 
-from . import nav, voxmesh
+from . import nav, surround, voxmesh
 from .props import Prop
 from .vox import Vol
 from .voxmesh import FLAG_SHADOW_ONLY
@@ -48,6 +51,8 @@ class SceneBuilder:
         self.vol = Vol(*size, seed=seed)
         self.size = size
         self.gated: list[tuple[dict, Vol, tuple, str]] = []
+        self.movables: list[dict] = []
+        self._rec: Optional[dict] = None
         self.meta: dict = {
             "id": sid, "size": list(size), "kind": kind, "ground": ground,
             "lights": [], "spots": {}, "seats": [], "walk": {}, "hotspots": [], "particles": [],
@@ -67,6 +72,11 @@ class SceneBuilder:
             fx, fz = sz, sx
         else:
             fx, fz = sx, sz
+        if self._rec is not None:
+            # Inside a movable group: remember it; the group becomes one piece of furniture.
+            box = (x, y, z, x + fx, y + sy, z + fz)
+            self._rec["puts"].append((p, x, y, z, k, tag or p.tag, hotspot, when, lights, box))
+            return box
         if layer:
             # Emissive layers (windows lit at night) are drawn as their own mesh with a time-gated glow.
             requires = dict(requires or {}, _layer=layer)
@@ -104,6 +114,9 @@ class SceneBuilder:
 
     def light(self, x, y, z, r, color, i=1.0, flicker=0.0, when="always", tag="", kind="point", requires=None) -> None:
         e = {"x": x, "y": y, "z": z, "r": r, "color": color, "i": i, "flicker": flicker, "when": when, "tag": tag, "kind": kind}
+        if self._rec is not None:
+            self._rec["lights"].append(e)
+            return
         if requires:
             e["requires"] = requires
         self.meta["lights"].append(e)
@@ -112,12 +125,18 @@ class SceneBuilder:
              requires: Optional[dict] = None) -> None:
         """A place for someone: [x, z, angle, pose, y, requires?] (y lifts them onto a stage or a step)."""
         e = [x, z, angle, pose, y]
+        if self._rec is not None:
+            self._rec["spots"].setdefault(name, []).append(e)
+            return
         if requires:
             e.append(requires)
         self.meta["spots"].setdefault(name, []).append(e)
 
     def seat(self, x: float, z: float, angle: float, table: int = -1, requires: Optional[dict] = None, y: float = 0.0) -> None:
         s = {"x": x, "z": z, "angle": angle, "table": table, "y": y}
+        if self._rec is not None:
+            self._rec["seats"].append(s)
+            return
         if requires:
             s["requires"] = requires
         self.meta["seats"].append(s)
@@ -132,6 +151,71 @@ class SceneBuilder:
 
     def camera(self, target, zoom: float) -> None:
         self.meta["camera"] = {"target": list(target), "zoom": zoom}
+
+    # ---------------------------------------------------------------- movable furniture
+    @contextmanager
+    def movable(self, key: str, label: str, requires: Optional[dict] = None, kind: str = ""):
+        """Everything put/seat/spot/light inside the block becomes one piece of furniture the player can move.
+
+        `key` names its place in the saved layout; two movables may share a key when only one of them
+        can be visible at a time (a bed and the mattress it replaces)."""
+        rec = {"key": key, "label": label, "requires": requires, "kind": kind,
+               "puts": [], "seats": [], "spots": {}, "lights": []}
+        self._rec = rec
+        try:
+            yield rec
+        finally:
+            self._rec = None
+            if rec["puts"]:
+                self.movables.append(rec)
+
+    def _finish_movable(self, rec: dict, idx: int) -> dict:
+        boxes = [p[-1] for p in rec["puts"]]
+        x0 = min(b[0] for b in boxes)
+        y0 = min(b[1] for b in boxes)
+        z0 = min(b[2] for b in boxes)
+        x1 = max(b[3] for b in boxes)
+        y1 = max(b[4] for b in boxes)
+        z1 = max(b[5] for b in boxes)
+        v = Vol(x1 - x0, y1 - y0, z1 - z0, seed=idx)
+        lights, hotspots, tags = [], [], {}
+        for (p, x, y, z, k, tag, hotspot, when, use_lights, box) in rec["puts"]:
+            v.blit(p.vol, x - x0, y - y0, z - z0, rotate=k)
+            sx, sy, sz = p.vol.shape
+            if use_lights:
+                for L in p.lights:
+                    lx, lz, _, _ = _rot_point(L["x"], L["z"], sx, sz, k)
+                    e = dict(L)
+                    e["x"], e["y"], e["z"] = x + lx - x0, y + L["y"] - y0, z + lz - z0
+                    if when:
+                        e["when"] = when
+                    lights.append(e)
+            lb = [box[0] - x0, box[1] - y0, box[2] - z0, box[3] - x0, box[4] - y0, box[5] - z0]
+            if tag:
+                tags.setdefault(tag, []).append({"box": lb})
+            if hotspot:
+                hs = dict(hotspot)
+                hs["box"] = lb
+                hotspots.append(hs)
+        for L in rec["lights"]:
+            e = dict(L)
+            e["x"], e["y"], e["z"] = L["x"] - x0, L["y"] - y0, L["z"] - z0
+            lights.append(e)
+        seats = [dict(s, x=s["x"] - x0, z=s["z"] - z0) for s in rec["seats"]]
+        spots = {n: [[e[0] - x0, e[1] - z0] + list(e[2:]) for e in lst] for n, lst in rec["spots"].items()}
+        g = self.meta["ground"]
+        # Columns that block walking: anything in the body band (rugs and low clutter don't).
+        lo = max(0, g - y0 + 2)
+        hi = max(lo + 1, g - y0 + nav.CLEARANCE)
+        band = v.solid[:, lo:hi, :] & ((v.flags[:, lo:hi, :] & FLAG_SHADOW_ONLY) == 0)
+        mask = band.any(axis=1)
+        flat = rec["kind"] == "flat" or (y1 - y0) <= 2
+        # Bake contact AO against the floor it stands on.
+        mesh = voxmesh.mesh(v.as_dict(), floor_ao=(y0 <= g))
+        info = {"key": rec["key"], "label": rec["label"], "requires": rec["requires"], "flat": bool(flat),
+                "origin": [x0, y0, z0], "size": [x1 - x0, y1 - y0, z1 - z0], "seats": seats, "spots": spots,
+                "lights": lights, "hotspots": hotspots, "tags": tags}
+        return {"info": info, "mesh": mesh, "mask": mask}
 
     # ---------------------------------------------------------------- shadow-only shells
     def shadow_box(self, x0, y0, z0, x1, y1, z1) -> None:
@@ -162,6 +246,8 @@ class SceneBuilder:
                                  "emit": np.ascontiguousarray(e), "flags": np.ascontiguousarray(f)}, origin=(x, y, z))
             fp = nav.footprint(np.ascontiguousarray(s), np.ascontiguousarray(f), (x, y, z), g, self.size)
             out["gated"].append({"requires": req, "mesh": data, "tag": tag, "nav": fp})
+        out["movables"] = [self._finish_movable(r, i) for i, r in enumerate(self.movables)]
+        out["ring"], out["ring_glow"] = surround.build(self.vol, self.meta)
         out["meta"] = self.meta
         return out
 
@@ -181,8 +267,8 @@ def _source_hash() -> str:
     here = os.path.dirname(__file__)
     h = hashlib.sha1()
     for name in sorted(os.listdir(here)):
-        if name.endswith(".py") and name in ("vox.py", "voxmesh.py", "props.py", "scenedef.py", "kit.py", "nav.py") \
-                or name.startswith("scenes_"):
+        if name.endswith(".py") and name in ("vox.py", "voxmesh.py", "props.py", "scenedef.py", "kit.py", "nav.py",
+                                             "surround.py") or name.startswith("scenes_"):
             with open(os.path.join(here, name), "rb") as fh:
                 h.update(fh.read())
     return h.hexdigest()[:12]
@@ -190,7 +276,7 @@ def _source_hash() -> str:
 
 def cache_dir() -> str:
     from ..render import assets
-    d = os.path.join(assets.GEN, "vox")
+    d = os.path.join(assets.GEN, "vox2")
     os.makedirs(d, exist_ok=True)
     return d
 
@@ -214,7 +300,9 @@ def load(sid: str) -> dict:
                 gated = []
                 for i, g in enumerate(meta.pop("_gated")):
                     gated.append({"requires": g["requires"], "tag": g["tag"], "mesh": z[f"g{i}"], "nav": z[f"gn{i}"]})
-                data = {"static": z["static"], "shadow": z["shadow"], "nav": z["nav"], "gated": gated, "meta": meta}
+                movs = [{"info": m, "mesh": z[f"m{i}"], "mask": z[f"mm{i}"]} for i, m in enumerate(meta.pop("_movables"))]
+                data = {"static": z["static"], "shadow": z["shadow"], "nav": z["nav"], "gated": gated, "movables": movs,
+                        "ring": z["ring"], "ring_glow": z["ring_glow"], "meta": meta}
         except Exception:
             data = None
     if data is None:
@@ -222,15 +310,20 @@ def load(sid: str) -> dict:
         meta = dict(data["meta"])
         meta["_ver"] = ver
         meta["_gated"] = [{"requires": g["requires"], "tag": g["tag"]} for g in data["gated"]]
-        arrays = {"static": data["static"], "shadow": data["shadow"], "nav": data["nav"], "meta": np.array(json.dumps(meta))}
+        meta["_movables"] = [m["info"] for m in data["movables"]]
+        arrays = {"static": data["static"], "shadow": data["shadow"], "nav": data["nav"], "ring": data["ring"],
+                  "ring_glow": data["ring_glow"], "meta": np.array(json.dumps(meta))}
         for i, g in enumerate(data["gated"]):
             arrays[f"g{i}"] = g["mesh"]
             arrays[f"gn{i}"] = g["nav"]
+        for i, m in enumerate(data["movables"]):
+            arrays[f"m{i}"] = m["mesh"]
+            arrays[f"mm{i}"] = m["mask"]
         try:
             np.savez_compressed(path, **arrays)
         except OSError:
             pass
-        data["meta"] = {k: v for k, v in meta.items() if k != "_gated"}
+        data["meta"] = {k: v for k, v in meta.items() if k not in ("_gated", "_movables")}
     _LOADED[sid] = data
     return data
 

@@ -12,7 +12,7 @@ from PySide6.QtWidgets import QWidget
 
 from .. import audio
 from ..core import business as biz
-from ..core import clock, config, people
+from ..core import clock, config, people, upkeep
 from ..core.game import LOCATIONS, Game
 from ..core.scenes import ScenePlayer
 from ..content import characters as chars
@@ -20,8 +20,9 @@ from ..render3d.actor import Actor
 from . import theme
 from .dialogue_box import DialogueBox
 from .hud import TopBar
-from .modals import (BusinessModal, ConfirmModal, GazetteModal, GiftPickModal, GiftShopModal, HomeModal, JournalModal,
-                     ModalHost, NightModal, PauseModal, PlansModal)
+from .debug_panel import DebugModal
+from .modals import (BusinessModal, ConfirmModal, DecorModal, GazetteModal, GiftPickModal, GiftShopModal, HomeModal,
+                     JournalModal, ModalHost, NightModal, PauseModal, PlansModal)
 from .panels import SidePanel
 from .skin import SKIN
 from .widgets import UI, body_font, title_font
@@ -50,6 +51,7 @@ class Toasts(QWidget):
         self.timer = QTimer(self)
         self.timer.timeout.connect(self._tick)
         self.timer.start(33)
+        self._last = time.perf_counter()
 
     def push(self, text: str, kind: str = "info", icon: str = "") -> None:
         icon = icon or {"good": "check", "bad": "warning", "love": "heart", "golden": "sparkle", "story": "quill"}.get(kind, "sparkle")
@@ -63,8 +65,11 @@ class Toasts(QWidget):
             audio.sfx("notify", 0.5)
 
     def _tick(self) -> None:
+        now = time.perf_counter()
+        dt = min(0.25, now - self._last)
+        self._last = now
         for it in self.items:
-            it["t"] += 0.033
+            it["t"] += dt
         self.items = [it for it in self.items if it["t"] < it["ttl"]]
         self.update()
 
@@ -111,12 +116,19 @@ class DayCard(QWidget):
 
     def play(self, title: str, sub: str) -> None:
         self.title, self.sub, self.t = title, sub, 0.0
+        self._t0 = time.perf_counter()
         self.show()
         self.raise_()
         self.timer.start(30)
 
+    def stop(self) -> None:
+        self.t = 99.0
+        self.timer.stop()
+        self.hide()
+
     def _tick(self) -> None:
-        self.t += 0.03
+        # Real time, not timer ticks: a busy frame must not stretch the card out.
+        self.t = time.perf_counter() - getattr(self, "_t0", time.perf_counter())
         if self.t > 3.6:
             self.timer.stop()
             self.hide()
@@ -125,21 +137,23 @@ class DayCard(QWidget):
     def paintEvent(self, ev) -> None:
         if self.t > 3.6:
             return
-        a = min(1.0, self.t * 1.5) * min(1.0, (3.6 - self.t) * 1.2)
+        a = min(1.0, self.t * 2.0) * min(1.0, (3.6 - self.t) * 1.5)
         p = QPainter(self)
+        p.setRenderHint(QPainter.TextAntialiasing, True)
         p.setOpacity(a)
-        f = title_font(30)
+        rise = int((1 - min(1, self.t)) * UI.px(10))
+        # A dark band behind the card, so it reads over any scene (and doesn't look doubled as it fades).
+        band = QRect(0, self.height() // 2 - UI.px(84) + rise, self.width(), UI.px(150))
+        p.fillRect(band, QColor(14, 9, 13, 170))
+        p.fillRect(QRect(band.left(), band.top(), band.width(), UI.px(2)), QColor(208, 160, 80, 160))
+        p.fillRect(QRect(band.left(), band.bottom() - UI.px(1), band.width(), UI.px(2)), QColor(208, 160, 80, 160))
+        f = title_font(32)
         p.setFont(f)
-        rise = int((1 - min(1, self.t)) * UI.px(14))
-        r = QRect(0, self.height() // 2 - UI.px(70) + rise, self.width(), UI.px(70))
-        p.setPen(QColor(10, 6, 12, 200))
-        p.drawText(r.translated(3, 3), Qt.AlignCenter, self.title)
+        r = QRect(0, self.height() // 2 - UI.px(74) + rise, self.width(), UI.px(74))
         p.setPen(QColor(255, 222, 160))
         p.drawText(r, Qt.AlignCenter, self.title)
-        p.setFont(body_font(32))
-        r2 = QRect(0, self.height() // 2 + rise, self.width(), UI.px(50))
-        p.setPen(QColor(10, 6, 12, 200))
-        p.drawText(r2.translated(2, 2), Qt.AlignCenter, self.sub)
+        p.setFont(body_font(34))
+        r2 = QRect(0, self.height() // 2 + rise, self.width(), UI.px(56))
         p.setPen(theme.CREAM)
         p.drawText(r2, Qt.AlignCenter, self.sub)
         p.end()
@@ -180,6 +194,13 @@ class GameScreen(QObject):
         self._last = time.perf_counter()
         self.canvas.clicked.connect(self._canvas_click)
         self.canvas.hovered.connect(self._canvas_hover)
+        if hasattr(self.canvas, "wheeled"):
+            self.canvas.wheeled.connect(self._canvas_wheel)
+        self.arranging = False
+        self.sv.layout_get = self._layout_get
+        self.sv.layout_set = self._layout_set
+        self.sv.decor_get = self._decor_get
+        self.sv.jobs_get = self._jobs_get
         self.hide()
 
     # ================================================================ lifecycle
@@ -235,7 +256,9 @@ class GameScreen(QObject):
         dlg_top = stage.bottom() + gap - UI.px(36)
         self.dialogue.setGeometry(gap, dlg_top, avail_w, H - dlg_top - gap)
         self.dialogue.show()
-        self.toasts.setGeometry(stage.x() + UI.px(10), stage.y() + UI.px(10), int(min(sw * 0.5, UI.px(520))), int(sh * 0.7))
+        tw = int(min(sw * 0.42, UI.px(500)))
+        # Top-right of the view: the map's places and most scenes' action sit left and centre.
+        self.toasts.setGeometry(stage.right() - tw - UI.px(10), stage.y() + UI.px(10), tw, int(sh * 0.7))
         self.daycard.setGeometry(stage)
         self.modal.relayout()
 
@@ -247,9 +270,96 @@ class GameScreen(QObject):
         if self.game:
             self.hud.update_from(self.game, self.disp_minute)
 
+    # ---------------------------------------------------------------- furniture & decor for the stage
+    def _layout_get(self, sid: str) -> dict:
+        return self.game.s.layouts.get(sid, {}) if self.game else {}
+
+    def _layout_set(self, sid: str, key: str, pos: list) -> None:
+        if self.game:
+            self.game.set_layout(sid, key, pos)
+
+    def _decor_get(self, sid: str) -> list:
+        g = self.game
+        if not g:
+            return []
+        s = g.s
+        if sid in BIZ_SCENE.values() and sid == BIZ_SCENE[s.business.tier]:
+            items = s.business.decor_items
+        elif sid in ("room", "cottage") and sid == {"room": "room", "cottage": "cottage"}.get(s.player.housing):
+            items = s.player.decor_items
+        else:
+            return []
+        out = []
+        for inst in items:
+            did = inst.split("#")[0]
+            try:
+                name = config.decor(did)["name"]
+            except KeyError:
+                continue
+            out.append((inst, did, name))
+        return out
+
+    def _jobs_get(self) -> list:
+        g = self.game
+        if not g or self.map_open or self.scene_id != BIZ_SCENE.get(g.s.business.tier):
+            return []
+        from ..core import jobs as J
+        return [{"uid": j.uid, "kind": j.kind, "anchor": j.anchor, "slot": j.slot, "sev": j.sev, "who": j.who,
+                 "label": J.label(j)} for j in g.s.business.jobs]
+
+    def handle_job(self, uid: int) -> None:
+        """Click on a mess: during service choose who deals with it; otherwise do it yourself."""
+        g = self.game
+        if g.phase == "service":
+            opts = g.job_options(uid)
+            if not opts:
+                return
+            from PySide6.QtGui import QCursor
+            from PySide6.QtWidgets import QMenu
+            menu = QMenu(self.canvas)
+            menu.setStyleSheet(
+                "QMenu { background: rgb(30,20,26); color: rgb(250,240,220); border: 2px solid rgb(176,128,64);"
+                f" font-family: '{theme.family('body')}'; font-size: {UI.px(22)}px; padding: 4px; }}"
+                "QMenu::item { padding: 6px 18px; } QMenu::item:selected { background: rgb(150,90,50); }"
+                "QMenu::item:disabled { color: rgb(130,110,100); }")
+            acts = {}
+            for who, text, ok, why in opts:
+                a = menu.addAction(text if ok else f"{text} — {why}")
+                a.setEnabled(ok)
+                acts[a] = who
+            menu.addSeparator()
+            menu.addAction("Leave it for now")
+            chosen = menu.exec(QCursor.pos())
+            if chosen in acts:
+                self.assign_job(uid, acts[chosen])
+            return
+        self.assign_job(uid, "player")
+
+    def assign_job(self, uid: int, who: str) -> None:
+        g = self.game
+        try:
+            out = g.assign_job(uid, who)
+        except ValueError as e:
+            self.toast(str(e), "bad")
+            return
+        audio.sfx("page", 0.4)
+        self.toast("  ·  ".join(out), "good", "broom")
+        if g.phase == "service":
+            self.sv.update_jobs()
+            self.side.update_service(g)
+            self.hud_refresh()
+        else:
+            self.refresh()
+
     def req(self, r: dict) -> bool:
         s = self.game.s
         for k, v in r.items():
+            if k == "mess" and s.business.mess.get(v, 0.0) < config.section("upkeep")["threshold"]:
+                return False
+            if k == "project" and v not in s.business.projects:
+                return False
+            if k == "not_project" and v in s.business.projects:
+                return False
             if k == "tier" and not (v[0] <= s.business.tier <= v[1]):
                 return False
             if k == "upgrade" and v not in s.business.upgrades:
@@ -281,11 +391,21 @@ class GameScreen(QObject):
             self.win.show_ending(g)
             return
         self.person = None
+        if self.arranging and (g.phase not in ("morning", "free") or self.map_open):
+            self.end_arrange()
         sid = "map" if self.map_open else self.scene_for(g.location)
         if sid != self.scene_id:
             self._set_scene(sid)
         else:
+            self.sv.compose()
             self._populate()
+        self.sv._job_home = {}
+        self.sv.update_jobs()
+        if self.arranging:
+            self.side.show_arrange(g)
+            self.side.update_margins()
+            self.hud_refresh()
+            return
         self.sv.marker = f"marker_{g.location}" if self.map_open else None
         if self.map_open:
             self.side.show_map(g)
@@ -310,6 +430,7 @@ class GameScreen(QObject):
     def after_change(self) -> None:
         """Something changed through a modal: refresh state but keep the modal open."""
         self.hud_refresh()
+        self.sv.compose()
         if self.modal.modal is not None:
             m = self.modal.modal
             if isinstance(m, BusinessModal):
@@ -318,6 +439,10 @@ class GameScreen(QObject):
                 self.open_modal("home")
             elif isinstance(m, GiftShopModal):
                 self.open_modal("gifts")
+            elif isinstance(m, DecorModal):
+                self.open_modal("decor", tab=m.tabs.index)
+            elif isinstance(m, DebugModal):
+                self.open_modal("debug")
         while self.game.toasts:
             t = self.game.toasts.popleft()
             self.toast(t["text"], t["kind"], t["icon"])
@@ -346,8 +471,14 @@ class GameScreen(QObject):
                 a = appts[0]
                 return (f"Today you promised {chars.get(a.cid).name}: {LOCATIONS[a.location]['name']} at "
                         f"{clock.fmt_hour(a.hour)}. Close in time, and get there.", "heart")
+            if s.player.sick_days > 0:
+                return ("Your head is full of wool and your bones ache. Work today and the soup will taste of it. "
+                        "A day in a warm bed would mend you faster.", "warning")
             if s.player.energy < 35:
                 return ("Your hands ache before you've lifted anything. A short day might be wise, or no day at all.", "energy")
+            if g.at_business() and len(upkeep.dirty_sites(s)) >= 3:
+                return ("Weeds, litter, the bins: the place looks tired, and people notice before they taste anything. "
+                        "Click the mess to deal with it, or try the jobs in the panel.", "broom")
             if s.player.hearth < 30:
                 return ("The pot's glow is pale this morning. When did you last sit with someone who wasn't buying something?", "flame")
             if g.day <= 2:
@@ -482,8 +613,12 @@ class GameScreen(QObject):
 
     def _service_tick(self) -> None:
         g = self.game
+        helpers_before = list(g.session.helpers) if g.session else []
         res = g.service_tick()
         self.sv.service_event(res.arrivals, res.served, res.left, res.revenue, res.tips, res.golden)
+        if g.session and g.session.helpers != helpers_before:
+            self._populate()     # a friend arrived to help, or went home
+        self.sv.update_jobs()
         if res.served:
             audio.sfx("coin", 0.35)
         self.side.update_service(g)
@@ -565,7 +700,88 @@ class GameScreen(QObject):
         self.refresh()
         self.play_scenes()
 
+    def tend(self, target: str) -> None:
+        g = self.game
+        try:
+            out = g.tend(target)
+        except ValueError as e:
+            self.toast(str(e), "bad")
+            return
+        audio.sfx("page", 0.5)
+        self.toast("  ·  ".join(out), "good", "broom")
+        self.refresh()
+
+    def do_project(self, pid: str) -> None:
+        g = self.game
+        try:
+            out = g.do_project(pid)
+        except ValueError as e:
+            self.toast(str(e), "bad")
+            return
+        audio.sfx("good", 0.6)
+        self.sv.flash = 0.12
+        self.toast("  ·  ".join(out), "good", "hammer")
+        self.refresh()
+
+    def upkeep_action(self, aid: str) -> None:
+        kind, _, arg = aid.partition(":")
+        if kind == "cleanup":
+            g = self.game
+            try:
+                out = g.cleanup()
+            except ValueError as e:
+                self.toast(str(e), "bad")
+                return
+            audio.sfx("page", 0.6)
+            self.toast("  ·  ".join(out), "good", "broom")
+            self.refresh()
+            return
+        if kind == "tend":
+            self.tend(arg)
+        elif kind == "project":
+            self.do_project(arg)
+
+    # ---------------------------------------------------------------- arranging furniture
+    def start_arrange(self) -> None:
+        g = self.game
+        if not g or not g.can_arrange() or self.map_open:
+            self.toast("You can rearrange at your business or at home, outside service.", "bad")
+            return
+        if not self.sv.placed:
+            self.toast("Nothing here to move yet. Buy fittings, furniture or decor first.", "info")
+            return
+        self.arranging = True
+        self.sv.arrange_begin()
+        self.toast("Click a piece to pick it up · R or right-click to turn · click to set it down · Esc to put it back",
+                   "info", "hands")
+        self.refresh()
+
+    def end_arrange(self) -> None:
+        if not self.arranging:
+            return
+        self.arranging = False
+        self.sv.arrange_end()
+        self._populate()
+        if self.game:
+            self.win.autosave_quiet(self.game)
+        self.refresh()
+
+    def reset_arrange(self) -> None:
+        g = self.game
+        g.reset_layout(self.scene_id)
+        self.sv.arrange_cancel()
+        self.sv.compose()
+        self._populate()
+        self.toast("Everything back where it started.", "info", "home")
+        self.refresh()
+
+    def _canvas_wheel(self, d: int) -> None:
+        if self.arranging:
+            self.sv.arrange_rotate(1 if d > 0 else -1)
+
     def open_map(self) -> None:
+        if self.arranging:
+            self.end_arrange()
         self.map_open = True
         self.refresh()
 
@@ -756,6 +972,12 @@ class GameScreen(QObject):
 
     # ================================================================ modals
     def open_modal(self, name: str, tab: int = 0, cid: str = "") -> None:
+        if name == "decor":
+            self.modal.open(DecorModal(self, tab), (0.6, 0.84))
+            return
+        if name == "debug":
+            self.modal.open(DebugModal(self, live=True), (0.7, 0.9))
+            return
         if name == "business":
             self.modal.open(BusinessModal(self, tab), (0.66, 0.84))
         elif name == "home":
@@ -799,9 +1021,15 @@ class GameScreen(QObject):
     def _canvas_hover(self, vx: float, vy: float) -> None:
         if not self.visible:
             return
+        if self.arranging:
+            if vx > -900:
+                self.sv.arrange_hover(vx, vy)
+            ar = self.sv.arrange or {}
+            self.canvas.setCursor(Qt.ClosedHandCursor if ar.get("carry") else Qt.OpenHandCursor if ar.get("hover") else Qt.ArrowCursor)
+            return
         self.sv.hover(vx, vy)
         a, hs = self.sv.hover_actor, self.sv.hover_spot
-        self.canvas.setCursor(Qt.PointingHandCursor if (a or (hs and hs.get("action"))) else Qt.ArrowCursor)
+        self.canvas.setCursor(Qt.PointingHandCursor if (a or self.sv.hover_job or (hs and hs.get("action"))) else Qt.ArrowCursor)
 
     def _canvas_click(self, vx: float, vy: float, button) -> None:
         if not self.visible or not self.game:
@@ -811,8 +1039,27 @@ class GameScreen(QObject):
             return
         if vx < -900:
             return
-        a, hs = self.sv.pick(vx, vy)
+        if self.arranging:
+            if button == Qt.RightButton:
+                self.sv.arrange_rotate(1)
+                return
+            what = self.sv.arrange_click(vx, vy)
+            if what == "picked":
+                audio.sfx("click", 0.6)
+            elif what == "placed":
+                audio.sfx("thud", 0.35)
+                self._populate()
+            elif what == "blocked":
+                audio.sfx("thud", 0.6)
+                self.toast("It doesn't fit there: keep the walls, the door, the queue and the other furniture clear.", "bad")
+            return
         g = self.game
+        j = self.sv.pick_job(vx, vy)
+        if j:
+            if g.at_business() and g.phase in ("morning", "free", "service"):
+                self.handle_job(j["uid"])
+            return
+        a, hs = self.sv.pick(vx, vy)
         if a and a.aid in chars.CHARACTERS and g.phase == "free":
             if a.aid in g.people_here():
                 self.open_person(a.aid)
@@ -832,6 +1079,11 @@ class GameScreen(QObject):
                     acts = {x.aid: x for x in g.location_actions()}
                     if "sit_pot" in acts and acts["sit_pot"].enabled:
                         self.do_action("sit_pot")
+            elif act.startswith("tend:") or act.startswith("project:"):
+                if g.phase in ("morning", "free") and g.at_business():
+                    self.upkeep_action(act)
+                else:
+                    self.toast(hs.get("label", "").split(" (")[0] + ". Deal with it before opening or after closing.", "info", "broom")
             elif act == "notice_board":
                 self.open_modal("business", tab=2)
             elif act == "shop_gifts" and g.phase == "free" and g.location == "market":
@@ -852,6 +1104,23 @@ class GameScreen(QObject):
                 return True
             return False
         g = self.game
+        if k == Qt.Key_F10:
+            self.open_modal("debug")
+            return True
+        if self.arranging:
+            if k == Qt.Key_R:
+                self.sv.arrange_rotate(1)
+            elif k == Qt.Key_Escape:
+                if self.sv.arrange and self.sv.arrange.get("carry"):
+                    self.sv.arrange_cancel()
+                else:
+                    self.end_arrange()
+            elif k in (Qt.Key_Return, Qt.Key_Enter, Qt.Key_E):
+                self.end_arrange()
+            return True
+        if k == Qt.Key_E and g.can_arrange() and not self.map_open:
+            self.start_arrange()
+            return True
         if k == Qt.Key_Escape:
             if self.map_open:
                 self.close_map()

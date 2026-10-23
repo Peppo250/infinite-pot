@@ -45,6 +45,14 @@ def gift(gid: str) -> dict[str, Any]:
     return _index("gifts")[gid]
 
 
+def decor(did: str) -> dict[str, Any]:
+    return _index("decor")[did]
+
+
+def decor_list() -> list[dict[str, Any]]:
+    return balance()["decor"]
+
+
 def upgrades() -> list[dict[str, Any]]:
     return balance()["upgrades"]
 

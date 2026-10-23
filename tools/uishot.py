@@ -26,7 +26,13 @@ def main() -> None:
     app = QApplication(sys.argv)
     from game import audio
     audio.AUDIO.muted = True
-    from game.ui.main_window import MainWindow
+    import tempfile
+    import game.ui.main_window as mw
+    # A throwaway profile: screenshots must never touch the player's saves or settings.
+    tmp = tempfile.mkdtemp(prefix="ip_uishot_")
+    os.makedirs(os.path.join(tmp, "saves"), exist_ok=True)
+    mw.data_dir = lambda: tmp
+    MainWindow = mw.MainWindow
     win = MainWindow(use_gl=True)
     win.resize(1600, 900)
     win.show()
@@ -115,6 +121,14 @@ def main() -> None:
             lambda: gs.go_home_and_sleep(), wait(1500), shot("night_ledger"),
             lambda: gs.after_night(), wait(2500), drain_scenes(), wait(1200), shot("day2"),
         ]
+    if script == "map":
+        def clear_toasts():
+            gs.toasts.items = []
+        steps = [wait(1500), lambda: win.start_new("Rin", 1, "they"), wait(1500), drain_scenes(),
+                 lambda: gs.start_day("off"), wait(800), drain_scenes(), clear_toasts, lambda: gs.open_map(),
+                 wait(2500), clear_toasts, wait(300), shot("map_marker"),
+                 lambda: gs.close_map(), lambda: gs.travel("tavern") if gs.game.can_travel("tavern")[0] else None, wait(1500),
+                 drain_scenes(), clear_toasts, wait(1500), shot("tavern_labels")]
     if script == "title":
         steps = [wait(3000), shot("title_a"), wait(20000), shot("title_b")]
     if script == "late":

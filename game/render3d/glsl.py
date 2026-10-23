@@ -76,6 +76,10 @@ uniform float uTint;       // tint strength for hover / mood
 uniform vec3 uTintCol;
 uniform float uAlpha;      // < 1: screen-door dissolve (fading figures)
 uniform float uRim;        // a soft rim light that lifts characters off the set
+uniform vec4 uCore;        // the diorama's floor rectangle (x0, z0, x1, z1); the world beyond it softens away
+uniform vec3 uHaze;        // what the surroundings fade into with distance
+uniform float uHazeAmt;
+uniform float uRingOn;     // 0 (portraits, tools): plain opaque output
 in vec3 vPos;
 in vec3 vN;
 in vec3 vCol;
@@ -171,7 +175,15 @@ void main() {
     float mist = uMist * exp(-h * 0.07);
     col = mix(col, uFogCol + glow * 0.25, clamp(mist, 0.0, 0.85));
     col = mix(col, uTintCol * max(light, vec3(0.4)), uTint);
-    frag = vec4(col, 1.0);
+    // Beyond the diorama: fade into the haze, and tell the post pass how much to blur (alpha).
+    float blurw = 0.0;
+    if (uRingOn > 0.5) {
+        vec2 dq = max(uCore.xy - vPos.xz, vPos.xz - uCore.zw);
+        float dout = length(max(dq, vec2(0.0)));
+        col = mix(col, uHaze, smoothstep(24.0, 170.0, dout) * uHazeAmt);
+        blurw = smoothstep(3.0, 44.0, dout);
+    }
+    frag = vec4(col, uRingOn > 0.5 ? blurw : 1.0);
 }
 """ % {"N": MAX_LIGHTS, "O": MAX_OCC}
 

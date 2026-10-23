@@ -420,17 +420,27 @@ def date_scene(game: "Game", cid: str, loc: str, planned: bool) -> dict:
     if b.stage not in people.ROMANTIC_STAGES:
         base = {"comfort": round(2 * mult, 1), "trust": round(1.5 * mult, 1), "spark": round(1 * mult, 1)}
     cost = DATE_COST.get(loc, 0)
-    fx = {"time": 120, "energy": -8, "rel": {cid: base}, "hearth": 5,
+    fx = {"time": 200 if planned else 170, "energy": -10, "rel": {cid: base}, "hearth": 6,
           "memory": {"cid": cid, "text": f"An evening at {_place_name(loc)}.", "feeling": "tender" if pref >= 2 else "warm",
                      "weight": 1.0 + pref * 0.5, "key": f"date_{loc}"}}
     if cost:
         fx["cash"] = -cost
         fx["cash_note"] = "Date"
     s.stats.dates += 1
+    from . import date_talk
     body = dates.body(game, cid, loc, pref, planned)
     intro = N("You're here. So are they. That's the whole trick, it turns out.") if planned else N("You find a corner of the evening to share.")
+    # A real evening: the place, then two conversations that go somewhere, then a goodnight.
+    middle = []
+    bridges = ["Later, the talk wanders, the way it does when nobody's in a hurry.",
+               "The light changes. Neither of you moves.",
+               "Somewhere a bell rings the hour. You both ignore it.",
+               "You order something else, mostly as an excuse to stay."]
+    for i, conv in enumerate(date_talk.pick(game, cid, 2)):
+        middle += [N(game.rng.choice(bridges))] + conv
+    nodes = [intro] + body + middle + date_talk.goodnight(game, cid) + [FX(**fx)]
     return scene(f"date_{cid}_{loc}", title=f"An evening with {chars.get(cid).name}", location=loc, focus=cid, kind="date",
-                 music="romance", nodes=[intro] + body + [FX(**fx)])
+                 music="romance", nodes=nodes)
 
 
 def _place_name(loc: str) -> str:

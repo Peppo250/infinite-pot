@@ -2,7 +2,7 @@
 
     python -m tools.assetgen.build            # everything
     python -m tools.assetgen.build ui audio   # several groups
-    python -m tools.assetgen.build vox        # bake every voxel diorama mesh into assets/gen/vox
+    python -m tools.assetgen.build vox        # bake every voxel diorama mesh into assets/gen/vox2
 
 People, portraits and dioramas are voxel models built from code at runtime
 (game/render3d); baking only saves the first visit to each place a moment.
