@@ -125,3 +125,9 @@ venv.bak/
 # OS metadata
 .DS_Store
 Thumbs.db
+
+# Local game data
+userdata/
+
+# Baked voxel diorama meshes (rebuilt automatically from game/render3d)
+assets/gen/vox/

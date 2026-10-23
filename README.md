@@ -1,104 +1,130 @@
 # Infinite Pot
 
-## Vision
-Infinite Pot is an original simulation game prototype where the player begins with nothing but one magical pot. This pot can cook unlimited food without ingredients. Food is never scarce, and food is never the challenge. Instead, the challenge lies in transforming this impossible advantage into a successful business while building a meaningful personal life.
+*Build a business. Build a life.*
 
-## Core Fantasy
-The player starts with absolutely nothing except one magical pot. Since food is unlimited and free to cook, the player doesn't need to manage ingredient supply. They must leverage this magical advantage to build a restaurant empire, survive the challenges of growth, and ask themselves: *"What am I actually working for?"*
+Your grandmother left you a black iron pot that is never empty, and a note: **"Feed people. Don't count the bowls."**
+You arrive in Oakhaven with sixty dollars and a borrowed handcart. Every hour you spend at the pot is an hour you
+don't spend anywhere else. The game asks one question, over and over, in a hundred small ways: **when is enough, enough?**
 
-## Core Theme
-> **Build a business to build a life.**
+A 2.5D life-and-business sim in isometric **voxel dioramas**. Every place in Oakhaven is a little cut-away model
+built from voxels, and every voxel is a texel: plank grain, mortar lines, cobbles, grass blades and flowers are
+painted voxel by voxel, so surfaces read as crisp pixel textures. The light is not pixel art at all: a real sun and
+moon that sweep across the day and cast soft shadows (through windows, under awnings, beneath trees), dozens of
+flickering lamps, candles and hearths, baked ambient occlusion, HDR bloom, god rays, rippling water that mirrors the
+sky and the lamps, height mist, tilt-shift depth of field and a dreamy Orton glow. People, portraits, props and
+places are all generated in code.
 
-Money is not the final objective; it buys opportunity. Opportunity, in turn, creates responsibility. Success does not remove challenge; it changes the nature of the challenge:
-* **Bigger restaurant** → Higher operating costs
-* **More customers** → More complexity
-* **Better reputation** → More expectations
-* **Finding love** → Shared responsibilities
-* **Buying a house** → Maintenance and living expenses
-* **Competition** → Protecting everything you've built
+The full design (every system, its numbers, and what's next) is in **[ROADMAP.md](ROADMAP.md)**.
 
-## Prototype Scope (V1)
-The V1 prototype is a text-based console application written in Python 3.12+. It focuses entirely on mechanics, game systems, balancing, and progression.
-* **Single Town**: The entire game takes place in one town.
-* **Linear Progression**:
-  1. **Level 1 (Roadside Cart)**: Survive, earn enough money to upgrade, no social life.
-  2. **Level 2 (Edge-of-Town Shop)**: Upgrade to a shop, higher expenses, larger customer base, still business-focused.
-  3. **Level 3 (Town Restaurant)**: The major milestone. Unlock restaurant customization, hiring employees, meeting people/romance, buying a house, and house customization.
-  4. **Relationships & Romance**: Develop a relationship with one romantic partner, who can eventually be asked to work in the restaurant.
-  5. **House**: Purchase and customize a house to build a personal life.
-  6. **Competitor**: Once the player has a successful restaurant, a romantic partner, and a house, one competitor enters the town to challenge their business and life.
-  7. **Survive & Maintain**: Balance the business demands, personal relationships, and competitor threat.
+## Run it
 
-## Architecture & Folder Structure
-The codebase is designed to be highly modular, clean, and separated by concerns:
-
-```
-infinite-pot/
-│
-├── main.py                     # Entry point of the application
-├── engine/                     # Game loop, state management, and time system
-│   ├── game_loop.py            # Main game loop, text interface orchestration
-│   ├── state.py                # Global game state container
-│   └── time_system.py          # Day/Week/Time progression and scheduling
-│
-├── business/                   # Restaurant mechanics
-│   ├── restaurant.py           # Restaurant state, level, reputation, customization
-│   ├── employees.py            # Hiring, wages, skills, reliability
-│   └── competitor.py           # Competitor behavior, marketing warfare
-│
-├── player/                     # Player and personal life progression
-│   ├── stats.py                # Player attributes (energy, cash)
-│   ├── house.py                # House purchases, upgrades, maintenance
-│   └── romance.py              # Romantic relationship progression (emotional depth)
-│
-├── economy/                    # Financial and balance systems
-│   ├── finance.py              # Running costs, daily balance sheet, loans
-│   ├── loan.py                 # Bank loans, interest rate, repayment
-│   └── transactions.py         # Financial ledger
-│
-├── world/                      # Environmental state
-│   └── town.py                 # Town state, locations, active events
-│
-├── events/                     # Event system
-│   ├── event_system.py         # Event manager, trigger evaluation
-│   └── event_definitions.py    # List of random, economic, or narrative events
-│
-├── data/                       # Balances, configs, data files
-│   └── balance_config.json     # JSON-based balancing parameters
-│
-└── tests/                      # Automated test suite
-    └── test_core.py            # Unit tests for core mechanics
-```
-
-## How to Run
-### Prerequisites
-* Python 3.12+ installed.
-
-### Setup & Execution
-1. Clone the repository and navigate to the directory:
-   ```bash
-   git clone <repository_url>
-   cd infinite-pot
-   ```
-2. Create and activate a virtual environment:
-   ```bash
-   python -m venv venv
-   # On Windows:
-   .\venv\Scripts\activate
-   # On macOS/Linux:
-   source venv/bin/activate
-   ```
-3. Install dependencies:
-   ```bash
-   pip install -r requirements.txt
-   ```
-4. Run the game:
-   ```bash
-   python main.py
-   ```
-
-### Running Tests
-To run the automated tests, execute:
 ```bash
-pytest
+python -m venv venv && venv\Scripts\activate      # or: source venv/bin/activate
+pip install -r requirements.txt
+python main.py               # play (needs OpenGL 3.3)
+python main.py --soft        # render offscreen and blit (for drivers that can't host a GL widget)
+python main.py --sim         # watch the balance bots play 120-day games
 ```
+
+The UI skin and audio live in `assets/`; dioramas are built from code on first visit and cached as meshes in
+`assets/gen/vox/` (rebuilt automatically whenever their source changes).
+
+```bash
+python -m tools.assetgen.build                 # UI skin, ambience and every diorama
+python -m tools.assetgen.build vox             # just bake the dioramas
+python tools/voxshot.py tavern 21.5 out.png    # render one place at an hour (offscreen)
+python tools/voxservice.py outdir              # each business tier mid-service
+```
+
+## How it plays
+
+**The day is a clock.** Mornings you plan: set your opening and closing hours, your price, staff, fittings, the bank.
+Service runs in real time (pause / 1× / 2× / 4×): customers walk in, queue, sit, eat and pay; coins rise from the
+tables; the pot sings when you're happy. After closing (and the chores — fittings like the dishwasher *buy back your
+evening*), the town is yours until bedtime: the Copper Kettle, Market Row, the Hall of Records, the docks, Willow
+Bridge, Lantern Hill. Every trip takes twenty minutes. Every conversation, date, drink or quiet evening costs time.
+
+**The duality is mechanical, not just thematic.**
+- **Hearth** (your life) is fed by people, rest, kept promises and days off, and drained by overwork, loneliness and
+  broken promises. **The Infinite Pot cooks with it**: a full heart makes food people cry over (golden meals, better
+  standing); an empty one makes the soup thin and grey, and your business suffers.
+- **Standing** drifts toward how happy you actually make people. Price gouging, long queues and tired cooking all
+  pull it down.
+- **Energy** limits how long you can work; sleeping on a cot, in a rented room or in your own cottage restores very
+  different amounts.
+
+**Five tiers**: pushcart → food cart → market stall → shop → The Hearth & Cauldron. Bigger means more customers,
+higher prices — and rent, wages and upkeep that arrive every night whether anyone came or not.
+
+**People** have four facets (trust, comfort, spark, respect), moods, memories, schedules and needs. Every choice in
+conversation has a *tone* (warm, witty, honest, ambitious, flirty, reserved) and each person hears tones differently —
+and those reactions change as their stories change. Three romances (Clara the painter, Sarah the archivist, Victoria
+the trade factor) each have five heart events, second chances, dates in their favourite places, a proposal and a
+wedding; a cast of friends (Barnaby, Garrick, Lily, Martha, Toby — and Sebastian, eventually) have arcs of their own.
+Make plans for an evening and you'd better close in time to keep them.
+
+**Chef Sebastian** opens Bistro Gourmet when you hit the big time: ad blitzes, a gilded facade, a harpist, a price
+war, poaching your staff, a smear campaign — and the Founder's Cook-Off, which is won less by your standing than by how
+whole you are.
+
+**Endings** (from day 50 you may hang up your apron): *The Quiet Life*, *The Respected Tycoon*, *A Full Table*,
+*The Little Cart*, *Lonely Success*, *The Pot Still Simmers* — or the pot is taken, or your body makes the decision
+for you.
+
+**Places**: fifteen hand-built voxel dioramas: your business at every tier (the handcart and kiosk on Lamp Street,
+the market stall, the shop, the restaurant), the Copper Kettle, Market Row, the Hall of Records, Willowrun Docks,
+Willow Bridge, Lantern Hill, Bistro Gourmet, your rented room, Willow Cottage (furnished piece by piece as you buy
+it) and its porch, and a miniature model of the town that serves as the map.
+
+**Controls**: mouse for everything; `Space`/`Enter` advance dialogue, `1–9` choose; during service `Space` pauses and
+`1`/`2`/`3` set speed; `M` map, `J` journal, `B` business, `H` home, `Esc` menu, `F11` fullscreen.
+
+## Architecture
+
+```
+main.py                 entry point (GL capability check, first-run asset build)
+game/
+  data/balance.json     every number in the economy — the single source of truth
+  core/                 pure simulation, no Qt: state, business, people, clock, scenes, game, serde
+  content/              the writing: characters, story beats, heart events, dates, dialogue, events,
+                        the rival, the Gazette, endings
+  render3d/             the voxel renderer:
+    vox.py, voxmesh.py    voxel volumes, texel materials, face meshing with baked ambient occlusion
+    props.py, kit.py      75 voxel props; room shells, windows, houses, ground slabs, rivers
+    scenes_*.py           the 15 dioramas (business tiers, town, home, the map)
+    character.py, rig.py  voxel people from each character's look, posed per frame (walk, sit, eat, stir)
+    engine.py, glsl.py    moderngl pipeline: shadow map, lit HDR pass, sky, post-processing
+    lighting.py           time of day and weather -> sun/moon, ambient, lamps, mist, grading
+    stage.py, actor.py    the living scene: crowds, pathfinding (nav.py), picking, particles, overlay
+    portraits.py          dialogue portraits rendered from the same voxel people
+  render/               asset paths, time-of-day keyframes
+  ui/                   PySide6 interface: HUD, context panel, dialogue box, modals, title, ending
+  audio.py              music crossfades, SFX, layered ambience (pygame mixer)
+  sim.py                strategy bots that play whole games (balance + regression)
+tools/
+  assetgen/             UI skin, icons, emotes, synthesized ambience; bakes dioramas
+  voxshot.py, voxservice.py, uishot.py   render places / business tiers / drive the real UI to screenshots
+tests/                  content lint, economy, relationships, flow, saves, playthroughs, renderer, UI
+```
+
+**Rendering**: each diorama is one static mesh of visible voxel faces with per-vertex ambient occlusion, plus
+"gated" meshes for things that come and go (upgrades, furniture, the lamplit windows that fade in at dusk). Interiors
+have invisible walls and roofs that still cast shadows, so daylight only enters through the windows. A frame renders
+a 2048² sun/moon shadow map, then a lit HDR pass (hemispheric sky/ground ambient, PCF shadows, 32 point lights,
+emission, soft contact shadows under people, water with fresnel sky reflection and lamp glints, foliage that sways in
+the wind, height mist), then bloom, god rays, tilt-shift depth of field, the Orton glow, ACES tonemapping and grading.
+People are posed voxel rigs; particles (dust, embers, steam, fireflies, petals, rain, snow, gold) are tiny voxels.
+
+**Scenes are data**: `content/` writes dialogue as nested nodes (`say`, `narrate`, `choice`, `if`, `effects`) that a
+tiny interpreter (`core/scenes.py`) plays — the same way for the UI, the bots and the tests.
+
+## Tests
+
+```bash
+python -m pytest            # ~400 tests, ~30 s
+```
+
+Includes a content linter that plays every scene down every branch, balance guard-rails driven by bot playthroughs
+(each strategy must reach its ending; no strategy may break the economy), save/load and determinism checks, headless
+rendering of every diorama at every hour and weather (checked for corrupted pixels), layout checks that nobody stands
+inside the furniture, picking, voxel portraits, and a UI soak test that plays three weeks through the interface.

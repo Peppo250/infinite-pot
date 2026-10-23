@@ -1,0 +1,209 @@
+"""Title screen and character creation, over Lantern Hill at dusk."""
+from __future__ import annotations
+
+import math
+import time
+from typing import TYPE_CHECKING
+
+from PySide6.QtCore import QRect, QRectF, Qt, QTimer
+from PySide6.QtGui import QColor, QFontMetrics, QPainter
+from PySide6.QtWidgets import QHBoxLayout, QLineEdit, QVBoxLayout, QWidget
+
+from .. import audio
+from ..content import characters as chars
+from . import theme
+from .skin import SKIN, portrait
+from .widgets import UI, Panel, PixelButton, PortraitView, body_font, hrow, label, title_font
+
+if TYPE_CHECKING:
+    from .main_window import MainWindow
+
+
+class Logo(QWidget):
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.t0 = time.time()
+        self.timer = QTimer(self)
+        self.timer.timeout.connect(self.update)
+        self.timer.start(33)
+
+    def paintEvent(self, ev) -> None:
+        p = QPainter(self)
+        t = time.time() - self.t0
+        a = min(1.0, t / 2.0)
+        p.setOpacity(a)
+        f = title_font(46)
+        p.setFont(f)
+        r = QRect(0, 0, self.width(), int(self.height() * 0.62))
+        glow = 0.5 + 0.5 * math.sin(t * 1.3)
+        for d, al in ((6, 30), (4, 50), (2, 90)):
+            p.setPen(QColor(255, 170, 80, int(al * (0.6 + 0.4 * glow))))
+            for dx, dy in ((-d, 0), (d, 0), (0, -d), (0, d)):
+                p.drawText(r.translated(dx, dy), Qt.AlignHCenter | Qt.AlignBottom, "INFINITE POT")
+        p.setPen(QColor(30, 14, 20))
+        p.drawText(r.translated(4, 4), Qt.AlignHCenter | Qt.AlignBottom, "INFINITE POT")
+        p.setPen(QColor(255, 230, 178))
+        p.drawText(r, Qt.AlignHCenter | Qt.AlignBottom, "INFINITE POT")
+        p.setFont(body_font(34))
+        p.setOpacity(max(0.0, min(1.0, (t - 1.2) / 1.5)))
+        sub = QRect(0, int(self.height() * 0.64), self.width(), UI.px(50))
+        p.setPen(QColor(20, 10, 16, 200))
+        p.drawText(sub.translated(2, 2), Qt.AlignHCenter, "Build a business. Build a life.")
+        p.setPen(theme.CREAM)
+        p.drawText(sub, Qt.AlignHCenter, "Build a business. Build a life.")
+        p.end()
+
+
+class LookCard(QWidget):
+    def __init__(self, i: int, on_pick, parent=None) -> None:
+        super().__init__(parent)
+        self.i = i
+        self.on_pick = on_pick
+        self.selected = False
+        self.hover = False
+        self.setCursor(Qt.PointingHandCursor)
+        self.setAttribute(Qt.WA_TranslucentBackground)
+
+    def enterEvent(self, ev) -> None:
+        self.hover = True
+        self.update()
+
+    def leaveEvent(self, ev) -> None:
+        self.hover = False
+        self.update()
+
+    def mousePressEvent(self, ev) -> None:
+        audio.sfx("select")
+        self.on_pick(self.i)
+
+    def paintEvent(self, ev) -> None:
+        p = QPainter(self)
+        SKIN.nine(p, self.rect(), "button_accent" if self.selected else "button_hover" if self.hover else "button_normal", 3)
+        img = portrait(f"player_{self.i}", "happy" if self.selected else "neutral")
+        s = min(self.width(), self.height()) - UI.px(12)
+        sc = max(1, s // 64)
+        sz = 64 * sc
+        p.setRenderHint(QPainter.SmoothPixmapTransform, True)
+        p.drawImage(QRect((self.width() - sz) // 2, (self.height() - sz) // 2, sz, sz), img)
+        p.end()
+
+
+class TitleScreen(QWidget):
+    def __init__(self, win: "MainWindow") -> None:
+        super().__init__(win.canvas)
+        self.win = win
+        self.setAttribute(Qt.WA_TranslucentBackground)
+        self.logo = Logo(self)
+        self.menu = Panel(self)
+        self.new_panel = Panel(self, title="A NEW LIFE IN OAKHAVEN")
+        self.version = label("v3 · a game about enough", 18, theme.DIM)
+        self.version.setParent(self)
+        self._build_menu()
+        self._build_new()
+        self.new_panel.hide()
+        self.hide()
+
+    def _build_menu(self) -> None:
+        lay = self.menu.lay
+        self.btn_continue = PixelButton("Continue", "play", "", accent=True)
+        self.btn_continue.clicked.connect(self.win.continue_game)
+        b_new = PixelButton("New game", "sparkle")
+        b_new.clicked.connect(self.show_new)
+        b_load = PixelButton("Load", "book")
+        b_load.clicked.connect(self.win.open_load)
+        b_set = PixelButton("Settings", "gear")
+        b_set.clicked.connect(self.win.open_settings)
+        b_quit = PixelButton("Quit", "close")
+        b_quit.clicked.connect(self.win.close)
+        for b in (self.btn_continue, b_new, b_load, b_set, b_quit):
+            lay.addWidget(b)
+
+    def _build_new(self) -> None:
+        lay = self.new_panel.lay
+        lay.addWidget(label("Your grandmother left you a black iron pot that is never empty, and a note. "
+                            "You've come to the town she was born in, with sixty dollars and a borrowed cart.", 23, theme.CREAM))
+        lay.addWidget(label("YOUR NAME", 9, theme.GOLD, kind="title"))
+        self.name = QLineEdit("Rin")
+        self.name.setMaxLength(14)
+        self.name.setStyleSheet("QLineEdit { background: rgba(20,14,18,220); color: rgb(250,240,220); border: 2px solid rgb(176,128,64);"
+                                " padding: 4px 8px; }")
+        lay.addWidget(self.name)
+        lay.addWidget(label("YOU", 9, theme.GOLD, kind="title"))
+        row = QWidget()
+        row.setAttribute(Qt.WA_TranslucentBackground)
+        rl = QHBoxLayout(row)
+        rl.setContentsMargins(0, 0, 0, 0)
+        self.cards = []
+        for i in range(len(chars.PLAYER_LOOKS)):
+            c = LookCard(i, self.pick_look)
+            self.cards.append(c)
+            rl.addWidget(c)
+        lay.addWidget(row, 1)
+        lay.addWidget(label("CALL ME", 9, theme.GOLD, kind="title"))
+        self.pron_btns = []
+        prow = []
+        for pr in ("they", "she", "he"):
+            b = PixelButton(f"{pr}/{chars.PRONOUNS[pr]['obj']}", "")
+            b.clicked.connect(lambda _=False, x=pr: self.pick_pronoun(x))
+            self.pron_btns.append((pr, b))
+            prow.append(b)
+        lay.addWidget(hrow(*prow))
+        back = PixelButton("Back", "left")
+        back.clicked.connect(self.show_menu)
+        go = PixelButton("Begin", "flame", "Day 1. Lamp Street. First light.", accent=True)
+        go.clicked.connect(self.begin)
+        lay.addWidget(hrow(back, go))
+        self.look = 0
+        self.pronoun = "they"
+        self.pick_look(0)
+        self.pick_pronoun("they")
+
+    def pick_look(self, i: int) -> None:
+        self.look = i
+        for c in self.cards:
+            c.selected = c.i == i
+            c.update()
+
+    def pick_pronoun(self, pr: str) -> None:
+        self.pronoun = pr
+        for key, b in self.pron_btns:
+            b.accent = key == pr
+            b.update()
+
+    def begin(self) -> None:
+        name = self.name.text().strip() or "Rin"
+        audio.sfx("chime")
+        self.win.start_new(name, self.look, self.pronoun)
+
+    def show_new(self) -> None:
+        self.menu.hide()
+        self.logo.hide()
+        self.new_panel.show()
+        self.name.setFocus()
+        self.name.selectAll()
+
+    def show_menu(self) -> None:
+        self.new_panel.hide()
+        self.menu.show()
+        self.logo.show()
+
+    def refresh(self) -> None:
+        has = self.win.has_autosave()
+        self.btn_continue.setVisible(has)
+        self.layout_children()
+
+    def layout_children(self) -> None:
+        W, H = self.width(), self.height()
+        self.logo.setGeometry(0, int(H * 0.06), W, int(H * 0.36))
+        mw, mh = UI.px(360), UI.px(320)
+        self.menu.setGeometry(int(W * 0.07), int(H * 0.5), mw, mh)
+        self.menu.update_margins()
+        nw, nh = int(min(W * 0.7, UI.px(900))), int(H * 0.78)
+        self.new_panel.setGeometry((W - nw) // 2, (H - nh) // 2, nw, nh)
+        self.new_panel.update_margins()
+        self.name.setFont(body_font(28))
+        self.version.setGeometry(UI.px(16), H - UI.px(40), UI.px(400), UI.px(30))
+
+    def resizeEvent(self, ev) -> None:
+        self.layout_children()

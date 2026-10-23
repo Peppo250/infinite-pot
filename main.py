@@ -1,36 +1,49 @@
-import sys
-from PySide6.QtWidgets import QApplication
-from engine.state import GameState
-from engine.game_loop import GameLoop
-from ui.main_window import MainWindow
+"""Infinite Pot — build a business to build a life.
 
-def main() -> None:
-    try:
-        # Initialize global game state
-        state = GameState()
-        
-        # Check if the user wants to run in CLI mode
-        if "--cli" in sys.argv:
-            print("Launching Infinite Pot in terminal CLI mode...")
-            loop = GameLoop(state)
-            loop.run()
-        else:
-            # Launch Desktop GUI mode
-            app = QApplication(sys.argv)
-            from ui.theme import ThemeManager
-            ThemeManager.initialize()
-            window = MainWindow(state)
-            window.show()
-            sys.exit(app.exec())
-            
-    except KeyboardInterrupt:
-        print("\n\nExiting Infinite Pot. Goodbye!")
-        sys.exit(0)
-    except Exception as e:
-        print(f"\nAn unexpected error occurred during execution: {e}")
-        import traceback
-        traceback.print_exc()
-        sys.exit(1)
+    python main.py            # play
+    python main.py --soft     # render offscreen and blit (drivers that cannot host a GL widget)
+    python main.py --sim      # run the balance bots instead
+"""
+import os
+import sys
+
+
+def _gl_available() -> bool:
+    from PySide6.QtGui import QOffscreenSurface, QOpenGLContext, QSurfaceFormat
+    ctx = QOpenGLContext()
+    ctx.setFormat(QSurfaceFormat.defaultFormat())
+    if not ctx.create():
+        return False
+    fmt = ctx.format()
+    return (fmt.majorVersion(), fmt.minorVersion()) >= (3, 3)
+
+
+def main() -> int:
+    if "--sim" in sys.argv:
+        from game.sim import matrix
+        matrix()
+        return 0
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QApplication
+
+    from game.render.assets import GEN
+    from game.render3d.canvas3d import set_default_format
+
+    if not os.path.exists(os.path.join(GEN, "ui", "emotes", "heart.png")):
+        print("Generating UI art and audio (first run)...")
+        from tools.assetgen.build import main as build
+        build(["ui", "audio"])
+    os.environ.setdefault("QT_ENABLE_HIGHDPI_SCALING", "1")
+    set_default_format()
+    QApplication.setAttribute(Qt.AA_ShareOpenGLContexts)
+    app = QApplication(sys.argv)
+    app.setApplicationName("Infinite Pot")
+    use_gl = "--soft" not in sys.argv and _gl_available()
+    from game.ui.main_window import MainWindow
+    win = MainWindow(use_gl=use_gl)
+    win.show()
+    return app.exec()
+
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

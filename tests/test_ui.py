@@ -1,339 +1,295 @@
-import sys
+"""Rendering and interface, headless (software canvas, offscreen Qt)."""
+import os
+
 import pytest
-from PySide6.QtWidgets import QApplication
-from PySide6.QtCore import Qt
 
-from engine.state import GameState
-from ui.main_window import MainWindow
-from ui.dialogs.custom_dialogs import OptionsDialog, PlaceUpgradesDialog, MoneyMgmtDialog, RelationshipMgmtDialog, ConfirmDialog, ChoicesDialog, ReceiptDialog, DevSetupDialog, MindConversationDialog
+from game.render import assets
 
-# Ensure QApplication exists for PySide6 widgets
-@pytest.fixture(scope="session")
-def qapp():
-    app = QApplication.instance()
-    if app is None:
-        app = QApplication(sys.argv)
-    return app
 
-@pytest.fixture
-def main_window(qapp, monkeypatch):
-    # Mock modal dialog execution so tests run non-interactively
-    monkeypatch.setattr(ConfirmDialog, "exec", lambda self: True)
-    monkeypatch.setattr(ChoicesDialog, "exec", lambda self: True)
-    monkeypatch.setattr(ReceiptDialog, "exec", lambda self: True)
-    monkeypatch.setattr(OptionsDialog, "exec", lambda self: True)
-    monkeypatch.setattr(PlaceUpgradesDialog, "exec", lambda self: True)
-    monkeypatch.setattr(MoneyMgmtDialog, "exec", lambda self: True)
-    monkeypatch.setattr(RelationshipMgmtDialog, "exec", lambda self: True)
-    monkeypatch.setattr(DevSetupDialog, "exec", lambda self: True)
-    
-    # Mock MindConversationDialog selection flow to simulate choosing index 0
-    def mock_mind_dialog_exec(self):
-        # Simulate selecting choice 0 in MindConversationDialog
-        self.on_choice_clicked(self.conv_data["choices"][0])
-        return True
-    monkeypatch.setattr(MindConversationDialog, "exec", mock_mind_dialog_exec)
-    
-    state = GameState()
-    window = MainWindow(state)
-    window.show_gameplay()
-    return window
+SCENES = ["street", "stall", "shop", "restaurant", "tavern", "market", "archive", "docks", "riverside", "hilltop",
+          "bistro", "room", "cottage", "porch", "map"]
 
-def test_main_window_initial_state(main_window):
-    assert main_window.current_place == "Restaurant"
-    assert main_window.stacked_widget.currentIndex() == 1
-    assert main_window.sidebar_stacked.currentIndex() == 0
-    assert main_window.world_speed == 1.0
-    assert main_window.is_working is False
-    assert main_window.is_paused is False
-    assert main_window.sim_btn.text() == "Start Day"
-    assert main_window.stop_btn.isVisible() is False
 
-def test_place_locking_and_navigation(main_window):
-    # Level 0 restaurant, no house -> unlocked places: ["Restaurant"]
-    unlocked = main_window.get_unlocked_places()
-    assert unlocked == ["Restaurant"]
-    
-    # Try navigating right -> stays at Restaurant
-    main_window.on_nav_right()
-    assert main_window.current_place == "Restaurant"
-    
-    # Unlock Bar (level 3)
-    main_window.state.restaurant.level = 3
-    unlocked = main_window.get_unlocked_places()
-    assert unlocked == ["Restaurant", "Bar"]
-    
-    # Navigate right -> goes to Bar
-    main_window.on_nav_right()
-    assert main_window.current_place == "Bar"
-    assert main_window.stacked_widget.currentIndex() == 4
-    assert main_window.sidebar_stacked.currentIndex() == 1
-    
-    # Unlock Home (house purchased)
-    main_window.state.house.purchased = True
-    unlocked = main_window.get_unlocked_places()
-    assert unlocked == ["Restaurant", "Bar", "Home"]
-    
-    # Navigate right -> goes to Home
-    main_window.on_nav_right()
-    assert main_window.current_place == "Home"
-    assert main_window.stacked_widget.currentIndex() == 3
-    assert main_window.sidebar_stacked.currentIndex() == 2
-    
-    # Navigate left -> goes to Bar
-    main_window.on_nav_left()
-    assert main_window.current_place == "Bar"
+def test_generated_ui_assets_present():
+    for name in ("panel_dark", "panel_paper", "button_normal", "meter"):
+        assert os.path.exists(assets.path("ui", name + ".png"))
+    for e in ("heart", "coin", "angry", "note", "sparkle", "music"):
+        assert os.path.exists(assets.path("ui", "emotes", e + ".png"))
 
-def test_workday_simulation_controls(main_window):
-    # 1. Start Day
-    main_window.on_sim_btn_clicked()
-    assert main_window.is_working is True
-    assert main_window.is_paused is False
-    assert main_window.sim_btn.text() == "Pause"
-    assert not main_window.stop_btn.isHidden()
-    assert main_window.day_clock_timer.isActive() is True
-    
-    # 2. Pause
-    main_window.on_sim_btn_clicked()
-    assert main_window.is_working is True
-    assert main_window.is_paused is True
-    assert main_window.sim_btn.text() == "Continue"
-    assert main_window.day_clock_timer.isActive() is False
-    
-    # 3. Continue
-    main_window.on_sim_btn_clicked()
-    assert main_window.is_paused is False
-    assert main_window.sim_btn.text() == "Pause"
-    assert main_window.day_clock_timer.isActive() is True
-    
-    # 4. Stop Work
-    main_window.on_stop_work_clicked()
-    assert main_window.is_working is False
-    assert main_window.is_paused is False
-    assert main_window.evening_phase is True
-    assert main_window.sim_btn.text() == "Sleep && End Day"
-    assert main_window.stop_btn.isHidden()
-    assert main_window.day_clock_timer.isActive() is False
-    
-    # 5. Sleep & End Day
-    main_window.on_sim_btn_clicked()
-    assert main_window.evening_phase is False
-    assert main_window.sim_btn.text() == "Start Day"
 
-def test_world_speed_slider(main_window, monkeypatch):
-    dialog = OptionsDialog(main_window)
-    dialog.speed_slider.setValue(10)
-    assert "10x" in dialog.speed_lbl.text()
-    
-    # Apply settings
-    dialog.on_apply()
-    assert main_window.world_speed == 10.0
-    
-    # Verify clock interval changes when starting day
-    main_window.on_sim_btn_clicked() # Start Day
-    assert main_window.day_clock_timer.interval() == 1000 # 10000 / 10 = 1000ms
-    main_window.on_stop_work_clicked()
+def _gl():
+    try:
+        import moderngl
+        return moderngl.create_standalone_context(require=330)
+    except Exception:
+        return None
 
-def test_bar_sidebar_interactions(main_window):
-    main_window.state.restaurant.level = 3
-    main_window.current_place = "Bar"
-    main_window.update_place_screen()
-    
-    # Socialize with first girl
-    girl = main_window.state.romance.characters[0]
-    initial_energy = main_window.state.player.energy
-    main_window.interact_girl(girl)
-    
-    # Hire applicant
-    cand = main_window.state.employees.candidates[0]
-    main_window.state.player.cash = 500.0
-    main_window.hire_candidate(cand)
-    assert cand in main_window.state.employees.hired
 
-def test_home_sidebar_interactions(main_window):
-    main_window.state.house.purchased = True
-    main_window.current_place = "Home"
-    main_window.update_place_screen()
-    
-    # Buy ring
-    main_window.state.player.cash = 3000.0
-    main_window.on_buy_ring()
-    assert main_window.state.romance.has_ring is True
-    
-    # Buy house upgrade / furnishing
-    up = main_window.state.house.available_upgrades[0]
-    main_window.buy_house_upgrade(up)
-    assert up.id in main_window.state.house.upgrades
+@pytest.fixture(scope="module")
+def glctx():
+    ctx = _gl()
+    if ctx is None:
+        pytest.skip("no OpenGL 3.3 available")
+    return ctx
 
-def test_dialog_launchers(main_window):
-    # Verify opening dialog buttons work without throwing exceptions
-    main_window.open_place_upgrades()
-    main_window.open_money_mgmt()
-    main_window.open_relationship_mgmt()
-    main_window.open_options()
 
-def test_full_romance_flow(main_window, monkeypatch):
-    rom = main_window.state.romance
-    p = main_window.state.player
-    h = main_window.state.house
-    girl = rom.characters[0]
-    
-    def mock_choice(idx):
-        def fake_exec(self):
-            self.chosen_index = idx
-            return True
-        return fake_exec
-    
-    # 1. Talk to girl
-    p.energy = 100.0
-    monkeypatch.setattr(ChoicesDialog, "exec", mock_choice(0)) # Talk
-    main_window.interact_girl(girl)
-    assert p.energy == 90.0
-    
-    # 2. Buy drink for girl
-    p.cash = 100.0
-    p.energy = 90.0
-    monkeypatch.setattr(ChoicesDialog, "exec", mock_choice(1)) # Buy drink
-    main_window.interact_girl(girl)
-    assert p.cash == 75.0
-    assert p.energy == 80.0
-    
-    # 3. Propose relationship
-    girl.romance_level = 65.0
-    monkeypatch.setattr(ChoicesDialog, "exec", mock_choice(2)) # Propose relationship
-    main_window.interact_girl(girl)
-    assert rom.partner_name == girl.name
-    
-    # 4. Buy engagement ring
-    p.cash = 3000.0
-    main_window.on_buy_ring()
-    assert rom.has_ring is True
-    
-    # 5. Propose marriage & co-ownership
-    girl.romance_level = 95.0
-    h.purchased = True
-    main_window.on_propose()
-    assert rom.is_co_owner is True
-    
-    # 6. Break up
-    main_window.on_break_up()
-    assert rom.partner is None
+def test_every_person_builds_in_every_mood():
+    from game.content import characters as C
+    from game.render3d.character import EXPRESSIONS, body_for
+    from game.render3d.rig import pose
+    keys = list(C.CHARACTERS) + [f"player_{i}" for i in range(len(C.PLAYER_LOOKS))] + [f"folk_{i}" for i in range(C.TOWNSFOLK_COUNT)]
+    for k in keys:
+        for e in EXPRESSIONS:
+            b = body_for(k, e)
+            assert {"head", "torso", "arm_l", "arm_r", "leg_l", "leg_r"} <= set(b.parts)
+            assert b.parts["head"].vol.solid.any()
+        mats = pose(body_for(k), pos=(10, 4, 10), facing=1.0, sit=True, eat=0.5, walk=0.3, moving=True)
+        assert all(m.shape == (4, 4) for m in mats.values())
 
-def test_game_over_triggers(main_window):
-    main_window.show_gameplay()
-    # Test cash bankrupt trigger
-    main_window.state.player.cash = -600.0
-    main_window.on_sleep_and_end_day()
-    assert main_window.hud_bar.isVisible() is False
 
-def test_random_event_handling(main_window, monkeypatch):
-    main_window.show_gameplay()
-    event = main_window.state.events.events[0]
-    
-    def fake_exec(self):
-        self.chosen_index = 0
-        return True
-        
-    monkeypatch.setattr(ChoicesDialog, "exec", fake_exec)
-    main_window.handle_triggered_event(event)
-    assert main_window.game_over is False
+@pytest.mark.parametrize("sid", SCENES)
+def test_diorama_layout_is_sound(sid):
+    """Spots, seats and paths sit inside the diorama, on open floor (nobody spawns inside a table)."""
+    from game.render3d import scenedef
+    scenedef._register()
+    b = scenedef.BUILDERS[sid]()
+    m = b.meta
+    sx, sy, sz = m["size"]
+    g = m["ground"]
+    solid = b.vol.solid & ((b.vol.flags & 1) == 0)
+    for name, lst in m["spots"].items():
+        for sp in lst:
+            x, z, ang, pose_ = sp[:4]
+            yoff = int(sp[4]) if len(sp) > 4 else 0
+            assert 0 <= x < sx and 0 <= z < sz, (sid, name)
+            if sid == "map":
+                continue
+            lo = g + yoff + (7 if pose_ == "sit" else 1)
+            col = solid[int(x), lo:g + 15, int(z)]
+            assert not col.any(), f"{sid}: spot {name} at {(x, z)} is inside something"
+    for s in m["seats"]:
+        assert 0 <= s["x"] < sx and 0 <= s["z"] < sz
+        assert not solid[int(s["x"]), g + 7:g + 15, int(s["z"])].any(), f"{sid}: seat {s} is blocked"
+    for name, pts in m["walk"].items():
+        for (x, z) in pts:
+            assert 0 <= x < sx and 0 <= z < sz, (sid, name)
+    if sid in ("street", "stall", "shop", "restaurant"):
+        assert m["spots"].get("cook") and m["walk"].get("queue") and m["seats"]
+        assert any(h.get("action") == "pot" for h in m["hotspots"])
+    if sid not in ("map",):
+        assert m["spots"].get("arrive") or sid == "tavern"
+    if sid == "map":
+        assert {h["action"] for h in m["hotspots"]} >= {f"travel:{p}" for p in ("home", "tavern", "market", "archive", "docks",
+                                                                                 "riverside", "hilltop", "shop", "bistro")}
 
-def test_multiple_partners_selection_and_breakup(main_window):
-    rom = main_window.state.romance
-    g1 = rom.characters[0]
-    g2 = rom.characters[1]
-    
-    g1.is_partner = True
-    g2.is_partner = True
-    
-    dlg = RelationshipMgmtDialog(main_window.state, main_window)
-    # Since multiple partners exist, initially shows partner selection list
-    assert dlg.selected_partner_name is None
-    
-    # Select first partner
-    dlg.select_partner(g1.name)
-    assert dlg.selected_partner_name == g1.name
-    
-    # Break up with first partner via dialog
-    dlg.on_break_up_dlg()
-    assert g1.is_partner is False
-    assert g2.is_partner is True
 
-def test_dev_setup_dialog(main_window):
-    dlg = DevSetupDialog(current_level=2, current_cash=5000.0, parent=main_window)
-    dlg.level_combo.setCurrentIndex(2) # Level 3
-    dlg.cash_spin.setValue(15000.0)
-    assert dlg.get_level() == 3
-    assert dlg.get_cash() == 15000.0
+@pytest.mark.parametrize("sid", SCENES)
+def test_scene_renders_at_all_hours(qapp, glctx, sid):
+    import numpy as np
+    from game.render3d.engine import VoxelRenderer
+    from game.render3d.stage import Stage
+    with glctx:
+        r = VoxelRenderer(glctx)
+        st = Stage()
+        st.set_scene(sid, lambda q: True)
+        for sp in (st.spots("arrive") or [])[:1]:
+            st.place("player_0", sp)
+        W, H = 320, 180
+        tex = glctx.texture((W, H), 4)
+        fbo = glctx.framebuffer(color_attachments=[tex])
+        for minute, weather in ((6 * 60, "Clear"), (12 * 60, "Rain"), (18 * 60 + 40, "Snow"), (23 * 60, "Fog"), (2 * 60, "Storm")):
+            st.set_clock(minute, 10, weather)
+            for _ in range(3):
+                st.frame(0.05)
+                st.render(r, fbo, (0, 0, W, H), 0.05)
+            px = np.frombuffer(fbo.read(components=3), dtype=np.uint8).reshape(H, W, 3).astype(int)
+            assert px.std() > 6, f"{sid} at {minute}: flat image"
+            magenta = ((px[..., 0] > 200) & (px[..., 1] < 40) & (px[..., 2] > 200)).mean()
+            assert magenta < 0.01, f"{sid} at {minute}: corrupted image"
+            hdr = np.frombuffer(r.hdr.read(), dtype=np.float16)
+            assert np.isfinite(hdr).all(), f"{sid} at {minute}: NaN/inf in the lit pass"
 
-def test_cheating_scandal_same_place_same_time(main_window):
-    state = main_window.state
-    rom = state.romance
-    
-    g1 = next(c for c in rom.characters if c.archetype == "Scholar")
-    g2 = next(c for c in rom.characters if c.archetype == "Entrepreneur")
-    
-    g1.is_partner = True
-    g2.is_partner = True
-    state.house.purchased = True
-    state.player.cash = 10000.0
-    
-    # Interacting with g1 on Wednesday when g2 is ALSO present at the tavern
-    notices = rom.apply_jealousy(g1.name, "Wednesday", state)
-    
-    # Caught! Scandal triggered
-    assert rom.caught_cheating is True
-    assert g1.is_partner is False
-    assert g2.is_partner is False
-    assert state.house.purchased is False
-    assert state.player.cash < 10000.0
-    assert any("CHEATING SCANDAL" in n for n in notices)
 
-def test_partner_restaurant_helping_and_scandal(main_window):
-    state = main_window.state
-    rom = state.romance
-    
-    # 1. Partner helping at restaurant
-    g1 = rom.characters[0]
-    g1.is_partner = True
-    helpers = rom.get_helping_characters(g1.schedule[0])
-    assert len(helpers) >= 1
-    assert helpers[0].name == g1.name
-    
-    # 2. Married wife helps every day
-    g1.is_co_owner = True
-    helpers_married = rom.get_helping_characters("Sunday")
-    assert any(h.name == g1.name for h in helpers_married)
-    
-    # 3. Flirting with another partner at Restaurant when wife is helping -> SCANDAL!
-    g2 = rom.characters[1]
-    g2.is_partner = True
-    state.house.purchased = True
-    state.player.cash = 10000.0
-    
-    notices = rom.apply_jealousy(g2.name, "Sunday", state, current_place="Restaurant")
-    assert rom.caught_cheating is True
-    assert g1.is_co_owner is False
-    assert g2.is_partner is False
+def test_crowd_follows_service_ticks(qapp):
+    from game.render3d.stage import Stage
+    sv = Stage()
+    sv.set_scene("shop", lambda r: True)
+    sv.service_event(arrivals=5, served=3, left=1, revenue=30, tips=3, golden=True)
+    assert len(sv.customers) >= 3
+    for _ in range(600):
+        sv.frame(0.05)
+    assert len(sv.customers) <= 5
 
-def test_wife_bar_presence_and_cheating_scandal(main_window):
-    state = main_window.state
-    rom = state.romance
-    
-    g1 = rom.characters[0] # Wife
-    g1.is_co_owner = True
-    
-    # Married wife is present at the Bar on Sunday (even if Sunday is not in her schedule)
-    bar_girls = rom.get_characters_available("Sunday")
-    assert any(g.name == g1.name for g in bar_girls)
-    
-    # Player dates another girl g2 at the Bar on Sunday -> SCANDAL!
-    g2 = rom.characters[1]
-    g2.is_partner = True
-    state.house.purchased = True
-    state.player.cash = 10000.0
-    
-    notices = rom.apply_jealousy(g2.name, "Sunday", state, current_place="Bar")
-    assert rom.caught_cheating is True
-    assert g1.is_co_owner is False
-    assert g2.is_partner is False
+
+def test_gated_props_follow_the_game(qapp):
+    from game.render3d.stage import Stage
+    sv = Stage()
+    sv.set_scene("street", lambda r: r.get("tier") == [0, 0] or r.get("tier") == [0, 1])
+    assert sv.pot_pos() is not None
+    seats_t0 = len(sv.seats())
+    sv.set_scene("street", lambda r: r.get("tier") in ([1, 1], [0, 1]) or r.get("upgrade") == "stools")
+    assert len(sv.seats()) > seats_t0
+
+
+def test_voxel_portraits(qapp, glctx):
+    from game.render3d.portraits import portrait
+    for k in ("clara", "garrick", "player_2", "folk_5"):
+        img = portrait(k, "happy", 96)
+        assert not img.isNull() and img.width() == 96
+        # Something was drawn, and the corners stay transparent.
+        assert img.pixelColor(48, 48).alpha() > 0
+        assert img.pixelColor(1, 1).alpha() == 0
+
+
+def test_picking_people_and_hotspots(qapp, glctx):
+    from game.render3d.engine import VoxelRenderer, project
+    from game.render3d.stage import Stage
+    with glctx:
+        r = VoxelRenderer(glctx)
+        st = Stage()
+        st.set_scene("market", lambda q: True)
+        a = st.place("clara", st.spots("stallkeeper")[0], aid="clara", name="Clara", clickable=True)
+        tex = glctx.texture((320, 180), 4)
+        fbo = glctx.framebuffer(color_attachments=[tex])
+        st.frame(0.05)
+        st.render(r, fbo, (0, 0, 320, 180), 0.05)
+        nx, ny, _ = project(st.last_vp, (a.x, st.ground + 9, a.y))
+        got, _ = st.pick(nx * 0.5 + 0.5, 0.5 - ny * 0.5)
+        assert got is a
+        hs = next(h for h in st.meta["hotspots"] if h["id"] == "gift_stall")
+        x0, y0, z0, x1, y1, z1 = hs["box"]
+        nx, ny, _ = project(st.last_vp, ((x0 + x1) / 2, y1 - 1, (z0 + z1) / 2))
+        _, h = st.pick(nx * 0.5 + 0.5, 0.5 - ny * 0.5)
+        assert h is not None
+
+
+def ui_window(qapp):
+    from game.ui.main_window import MainWindow
+    win = MainWindow(use_gl=False)
+    win.resize(1280, 720)
+    win.show()
+    qapp.processEvents()
+    return win
+
+
+def play_dialogue(gs, choice=0):
+    guard = 0
+    while gs.dialogue.active and guard < 400:
+        guard += 1
+        b = gs.dialogue.beat
+        if b and b.kind == "choice":
+            en = [c for c in b.choices if c.enabled]
+            gs.dialogue.choose(en[choice % len(en)].index)
+        else:
+            gs.dialogue.shown_chars = 1e9
+            gs.dialogue.click()
+
+
+def settle(gs):
+    for _ in range(30):
+        play_dialogue(gs)
+        if gs.modal.modal is not None:
+            if gs.night_report is not None and gs.modal.modal.__class__.__name__ == "NightModal":
+                return
+            gs.modal.close_modal()
+        if gs.game.scene_queue:
+            gs.play_scenes()
+        elif not gs.dialogue.active:
+            return
+
+
+def test_new_game_day_cycle_through_ui(qapp, tmp_path, monkeypatch):
+    monkeypatch.setattr("game.ui.main_window.data_dir", lambda: str(tmp_path))
+    os.makedirs(tmp_path / "saves", exist_ok=True)
+    win = ui_window(qapp)
+    win.start_new("Tess", 2, "she")
+    gs = win.game_screen
+    settle(gs)
+    g = gs.game
+    assert g.phase == "morning"
+    gs.start_day("work")
+    settle(gs)
+    while g.phase == "service":
+        gs.skip_service()
+        settle(gs)
+    assert g.phase == "free"
+    gs.open_map()
+    gs.travel("market")
+    settle(gs)
+    for cid in g.people_here():
+        gs.open_person(cid)
+        gs.person_action(cid, "talk")
+        settle(gs)
+    for name in ("business", "home", "journal", "gifts"):
+        gs.open_modal(name)
+        qapp.processEvents()
+        gs.close_modal()
+    gs.go_home_and_sleep()
+    assert gs.night_report is not None
+    gs.after_night()
+    settle(gs)
+    assert g.day == 2 and g.phase == "morning"
+    assert win.has_autosave()
+    loaded = win.load_from(0)
+    assert loaded.day == 2
+    win.close()
+
+
+def test_ui_soak_with_a_bot(qapp, tmp_path, monkeypatch):
+    """A strategy bot plays three weeks through the interface itself."""
+    monkeypatch.setattr("game.ui.main_window.data_dir", lambda: str(tmp_path))
+    os.makedirs(tmp_path / "saves", exist_ok=True)
+    from game.core import people
+    from game.sim import STRATEGIES, Bot
+    win = ui_window(qapp)
+    win.start_new("Bot", 0, "they")
+    gs = win.game_screen
+    bot = Bot(STRATEGIES["balanced"], 0)
+    bot.g = gs.game
+    g = gs.game
+    for _ in range(21):
+        settle(gs)
+        if g.phase == "ended":
+            break
+        bot.manage()
+        gs.refresh()
+        settle(gs)
+        gs.start_day("work" if g.day % 7 else "off")
+        settle(gs)
+        while g.phase == "service":
+            gs.skip_service()
+            settle(gs)
+        # Evening: go where the romance target is and talk, through the UI.
+        cid = "clara"
+        loc = people.where_is(g.s, cid)
+        if loc and loc != g.location and g.can_travel(loc)[0]:
+            gs.travel(loc)
+            settle(gs)
+        if cid in g.people_here():
+            gs.person_action(cid, "talk")
+            settle(gs)
+        gs.go_home_and_sleep()
+        if gs.night_report is not None:
+            gs.after_night()
+        settle(gs)
+        qapp.processEvents()
+    assert g.day >= 15
+    assert people.bond(g.s, "clara").met
+    win.close()
+
+
+def test_ending_screen_plays_out(qapp):
+    from game.core.game import Game
+    win = ui_window(qapp)
+    g = Game(seed=5)
+    g.s.ending = "quiet_life"
+    g.s.world.phase = "ended"
+    win.show_ending(g)
+    es = win.ending_screen
+    for _ in range(200):
+        es.advance()
+        if es.done:
+            break
+    assert es.done
+    win.show_title()
+    win.close()

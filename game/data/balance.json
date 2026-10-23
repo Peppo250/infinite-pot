@@ -1,0 +1,811 @@
+{
+  "_comment": "Single source of truth for Infinite Pot's economy. Every number the simulation uses lives here.",
+  "player": {
+    "starting_cash": 60.0,
+    "starting_energy": 90.0,
+    "max_energy": 100.0,
+    "starting_hearth": 45.0,
+    "starting_reputation": 25.0,
+    "bankruptcy_threshold": -500.0
+  },
+  "clock": {
+    "wake_hour": 6.0,
+    "earliest_open": 7.0,
+    "latest_close": 23.0,
+    "default_open": 8.0,
+    "default_close": 17.0,
+    "bedtime": 24.0,
+    "hard_bedtime": 26.0,
+    "travel_minutes": 20,
+    "service_tick_minutes": 15,
+    "days_per_season": 30,
+    "max_days": 120,
+    "retirement_earliest_day": 50
+  },
+  "tiers": [
+    {
+      "id": 0,
+      "name": "The Pushcart",
+      "short": "Pushcart",
+      "scene": "street",
+      "upgrade_cost": 0,
+      "rent": 0,
+      "utilities": 0,
+      "seats": 6,
+      "dine_hours": 0.35,
+      "traffic": 7.0,
+      "appeal": 0.8,
+      "price_min": 2.0,
+      "price_max": 4.0,
+      "max_staff": 0,
+      "chore_hours": 0.5,
+      "energy_per_hour": 4.8,
+      "loan_limit": 0,
+      "garnish": 0.0,
+      "blurb": "A borrowed handcart, a striped umbrella and a pot that never runs dry."
+    },
+    {
+      "id": 1,
+      "name": "The Food Cart",
+      "short": "Food Cart",
+      "scene": "street",
+      "upgrade_cost": 220,
+      "rent": 8,
+      "utilities": 2,
+      "seats": 10,
+      "dine_hours": 0.4,
+      "traffic": 7.5,
+      "appeal": 0.82,
+      "price_min": 3.0,
+      "price_max": 6.0,
+      "max_staff": 0,
+      "chore_hours": 0.75,
+      "energy_per_hour": 4.6,
+      "loan_limit": 150,
+      "garnish": 0.08,
+      "blurb": "Real wheels, a proper awning and four stools. People start to remember where you park."
+    },
+    {
+      "id": 2,
+      "name": "The Market Stall",
+      "short": "Market Stall",
+      "scene": "stall",
+      "upgrade_cost": 700,
+      "rent": 30,
+      "utilities": 6,
+      "seats": 16,
+      "dine_hours": 0.5,
+      "traffic": 7.5,
+      "appeal": 0.8,
+      "price_min": 4.5,
+      "price_max": 8.0,
+      "max_staff": 1,
+      "chore_hours": 1.0,
+      "energy_per_hour": 4.4,
+      "loan_limit": 500,
+      "garnish": 0.1,
+      "blurb": "A covered stall on Market Row with tables under the canvas. Your first rent bill."
+    },
+    {
+      "id": 3,
+      "name": "The Edge-of-Town Shop",
+      "short": "Shop",
+      "scene": "shop",
+      "upgrade_cost": 2200,
+      "rent": 110,
+      "utilities": 25,
+      "seats": 26,
+      "dine_hours": 0.75,
+      "traffic": 7.5,
+      "appeal": 0.8,
+      "price_min": 7.0,
+      "price_max": 12.0,
+      "max_staff": 2,
+      "chore_hours": 1.5,
+      "energy_per_hour": 4.2,
+      "loan_limit": 1500,
+      "garnish": 0.12,
+      "blurb": "Four walls, a door that locks and a window that fogs up when the pot is singing."
+    },
+    {
+      "id": 4,
+      "name": "The Hearth & Cauldron",
+      "short": "Restaurant",
+      "scene": "restaurant",
+      "upgrade_cost": 6000,
+      "rent": 380,
+      "utilities": 90,
+      "seats": 44,
+      "dine_hours": 1.0,
+      "traffic": 8.5,
+      "appeal": 0.8,
+      "price_min": 10.0,
+      "price_max": 17.0,
+      "max_staff": 4,
+      "chore_hours": 2.0,
+      "energy_per_hour": 4.0,
+      "loan_limit": 4000,
+      "garnish": 0.15,
+      "blurb": "A real restaurant on the town square. A name over the door. Everyone is watching."
+    }
+  ],
+  "service": {
+    "player_throughput": 5.0,
+    "partner_throughput": 5.0,
+    "staff_base_throughput": 3.0,
+    "staff_skill_throughput": 5.0,
+    "overtime_after_hours": 8.0,
+    "overtime_energy_mult": 1.5,
+    "exhausted_energy": 20.0,
+    "exhausted_throughput_mult": 0.75,
+    "patience_ticks": 2,
+    "price_elasticity": 1.6,
+    "rep_pull_per_customer": 0.0035,
+    "turned_away_rep": 0.035,
+    "tip_ceiling": 0.22,
+    "decor_wear_per_customer": 0.06,
+    "staff_energy_relief": 0.22,
+    "solo_open_requires_staff_skill": 0.6
+  },
+  "traffic_curve": {
+    "_comment": "Relative foot traffic by hour of day (0-23). Multiplied by tier traffic.",
+    "values": [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.1,
+      0.45,
+      0.65,
+      0.6,
+      0.6,
+      0.95,
+      1.25,
+      1.15,
+      0.7,
+      0.55,
+      0.65,
+      0.95,
+      1.2,
+      1.15,
+      0.9,
+      0.6,
+      0.4,
+      0.25
+    ]
+  },
+  "weekday_traffic": {
+    "Monday": 0.88,
+    "Tuesday": 0.92,
+    "Wednesday": 0.95,
+    "Thursday": 1.0,
+    "Friday": 1.15,
+    "Saturday": 1.25,
+    "Sunday": 1.08
+  },
+  "season_traffic": {
+    "Spring": 1.0,
+    "Summer": 1.1,
+    "Autumn": 1.02,
+    "Winter": 0.9
+  },
+  "weather": {
+    "Clear": {
+      "traffic": 1.0,
+      "ambience": 0.0,
+      "weights": {
+        "Spring": 45,
+        "Summer": 60,
+        "Autumn": 40,
+        "Winter": 30
+      }
+    },
+    "Cloudy": {
+      "traffic": 0.95,
+      "ambience": 0.0,
+      "weights": {
+        "Spring": 25,
+        "Summer": 20,
+        "Autumn": 30,
+        "Winter": 25
+      }
+    },
+    "Rain": {
+      "traffic": 0.78,
+      "ambience": 0.05,
+      "weights": {
+        "Spring": 22,
+        "Summer": 12,
+        "Autumn": 22,
+        "Winter": 10
+      }
+    },
+    "Storm": {
+      "traffic": 0.6,
+      "ambience": 0.0,
+      "weights": {
+        "Spring": 5,
+        "Summer": 8,
+        "Autumn": 6,
+        "Winter": 3
+      }
+    },
+    "Fog": {
+      "traffic": 0.9,
+      "ambience": 0.05,
+      "weights": {
+        "Spring": 3,
+        "Summer": 0,
+        "Autumn": 2,
+        "Winter": 7
+      }
+    },
+    "Snow": {
+      "traffic": 0.8,
+      "ambience": 0.1,
+      "weights": {
+        "Spring": 0,
+        "Summer": 0,
+        "Autumn": 0,
+        "Winter": 25
+      }
+    }
+  },
+  "climates": {
+    "Steady Times": {
+      "weight": 44,
+      "traffic": 1.0,
+      "costs": 1.0,
+      "wages": 1.0,
+      "text": "Quiet, predictable commerce in Oakhaven."
+    },
+    "Harvest Boom": {
+      "weight": 14,
+      "traffic": 1.18,
+      "costs": 1.0,
+      "wages": 1.05,
+      "text": "Full granaries and fuller purses. People are eating out."
+    },
+    "Lean Week": {
+      "weight": 14,
+      "traffic": 0.85,
+      "costs": 1.0,
+      "wages": 0.9,
+      "text": "Coins are counted twice before they are spent."
+    },
+    "River Flood": {
+      "weight": 10,
+      "traffic": 0.9,
+      "costs": 1.3,
+      "wages": 1.0,
+      "text": "The Willowrun has burst its banks. Repairs cost more."
+    },
+    "Carters' Strike": {
+      "weight": 10,
+      "traffic": 1.0,
+      "costs": 1.2,
+      "wages": 1.15,
+      "text": "The carters are striking. Everything delivered costs more."
+    },
+    "Travelling Fair": {
+      "weight": 8,
+      "traffic": 1.25,
+      "costs": 1.05,
+      "wages": 1.05,
+      "text": "Caravans and music on the green. Strangers with appetites."
+    }
+  },
+  "festivals": [
+    {
+      "name": "Blossom Day",
+      "start": 18,
+      "length": 2,
+      "traffic": 1.3,
+      "text": "Petals on every doorstep. The whole town is outside."
+    },
+    {
+      "name": "Midsummer Night",
+      "start": 45,
+      "length": 2,
+      "traffic": 1.35,
+      "text": "Lanterns on the river and dancing until dawn."
+    },
+    {
+      "name": "Founder's Feast",
+      "start": 76,
+      "length": 5,
+      "traffic": 1.4,
+      "text": "Oakhaven celebrates the night the Great Hearth was lit."
+    },
+    {
+      "name": "Lantern Night",
+      "start": 106,
+      "length": 2,
+      "traffic": 1.3,
+      "text": "A paper lantern for everyone you have lost, and one for everyone you have found."
+    }
+  ],
+  "housing": {
+    "cot": {
+      "name": "Cot behind the cart",
+      "nightly": 2.0,
+      "sleep": 55.0,
+      "home_evening_hearth": 1.0,
+      "partner_ok": false
+    },
+    "room": {
+      "name": "Room above the Copper Kettle",
+      "nightly": 11.0,
+      "sleep": 72.0,
+      "home_evening_hearth": 2.0,
+      "partner_ok": false,
+      "min_tier": 1
+    },
+    "cottage": {
+      "name": "Willow Cottage",
+      "price": 3600.0,
+      "nightly": 16.0,
+      "sleep": 88.0,
+      "home_evening_hearth": 4.0,
+      "partner_ok": true,
+      "min_tier": 2,
+      "lifestyle_tier4": 14.0,
+      "partner_household": 7.0
+    }
+  },
+  "upgrades": [
+    {
+      "id": "chalkboard",
+      "name": "Chalkboard Menu",
+      "tier": 0,
+      "cost": 35,
+      "upkeep": 0.0,
+      "appeal": 0.06,
+      "desc": "Hand-lettered specials. People stop to read, then stop to eat."
+    },
+    {
+      "id": "lanterns",
+      "name": "String of Lanterns",
+      "tier": 0,
+      "cost": 60,
+      "upkeep": 0.5,
+      "evening_appeal": 0.14,
+      "ambience": 0.04,
+      "desc": "Warm light after dusk. Doubles as a promise that you're still open."
+    },
+    {
+      "id": "stools",
+      "name": "Extra Stools",
+      "tier": 1,
+      "cost": 90,
+      "upkeep": 0.5,
+      "seats": 4,
+      "desc": "Four more places to sit, four more people to feed."
+    },
+    {
+      "id": "tea_urn",
+      "name": "Copper Tea Urn",
+      "tier": 1,
+      "cost": 120,
+      "upkeep": 1.0,
+      "addon": 0.75,
+      "ambience": 0.02,
+      "desc": "Something warm to go with the bowl. +$0.75 per customer."
+    },
+    {
+      "id": "flower_box",
+      "name": "Flower Boxes",
+      "tier": 1,
+      "cost": 75,
+      "upkeep": 0.5,
+      "appeal": 0.04,
+      "ambience": 0.05,
+      "desc": "Geraniums and thyme. Clara says they make the place look loved."
+    },
+    {
+      "id": "wash_rack",
+      "name": "Wash Basin & Rack",
+      "tier": 2,
+      "cost": 160,
+      "upkeep": 1.0,
+      "chores": -0.35,
+      "desc": "Faster closing. Buys back twenty minutes of your evening."
+    },
+    {
+      "id": "canopy",
+      "name": "Oilcloth Canopy",
+      "tier": 2,
+      "cost": 240,
+      "upkeep": 1.5,
+      "seats": 4,
+      "rainproof": true,
+      "desc": "Keeps the rain off the tables. Bad weather stops hurting trade."
+    },
+    {
+      "id": "dishwasher",
+      "name": "Steam Dishwasher",
+      "tier": 3,
+      "cost": 420,
+      "upkeep": 2.5,
+      "chores": -0.6,
+      "energy": -0.1,
+      "desc": "A hissing brass marvel. Closing takes far less of you."
+    },
+    {
+      "id": "dessert_case",
+      "name": "Dessert Cabinet",
+      "tier": 3,
+      "cost": 480,
+      "upkeep": 3.0,
+      "addon": 1.5,
+      "appeal": 0.04,
+      "desc": "Honey cakes and plum tarts under glass. +$1.50 per customer."
+    },
+    {
+      "id": "booths",
+      "name": "Cosy Booths",
+      "tier": 3,
+      "cost": 620,
+      "upkeep": 3.0,
+      "seats": 8,
+      "ambience": 0.06,
+      "desc": "High-backed booths where people linger and talk."
+    },
+    {
+      "id": "glow_sign",
+      "name": "Glowstone Sign",
+      "tier": 3,
+      "cost": 360,
+      "upkeep": 2.0,
+      "appeal": 0.08,
+      "evening_appeal": 0.06,
+      "desc": "Your name in light. Visible from the bridge."
+    },
+    {
+      "id": "pass_window",
+      "name": "Brass Pass-Through",
+      "tier": 3,
+      "cost": 700,
+      "upkeep": 3.0,
+      "throughput": 0.2,
+      "desc": "A proper pass between pot and floor. Everyone serves 20% faster."
+    },
+    {
+      "id": "stage",
+      "name": "Musicians' Corner",
+      "tier": 4,
+      "cost": 950,
+      "upkeep": 16.0,
+      "appeal": 0.1,
+      "ambience": 0.1,
+      "counters": "harpist",
+      "desc": "A fiddler on weekends, a pianist on weeknights. The room hums."
+    },
+    {
+      "id": "appetizers",
+      "name": "Small Plates Bar",
+      "tier": 4,
+      "cost": 820,
+      "upkeep": 6.0,
+      "addon": 2.0,
+      "appeal": 0.04,
+      "desc": "Pickles, flatbreads, little dishes to share. +$2.00 per customer."
+    },
+    {
+      "id": "cellar",
+      "name": "Cider Cellar",
+      "tier": 4,
+      "cost": 1100,
+      "upkeep": 8.0,
+      "addon": 2.5,
+      "ambience": 0.04,
+      "desc": "Valley cider and plum wine on tap. +$2.50 per customer."
+    }
+  ],
+  "furniture": [
+    {
+      "id": "couch",
+      "name": "Deep Velvet Couch",
+      "cost": 380,
+      "sleep": 4,
+      "home_hearth": 0.75,
+      "date": 0.05,
+      "desc": "You will fall asleep on it more often than in bed."
+    },
+    {
+      "id": "rug",
+      "name": "Hearth Rug",
+      "cost": 140,
+      "sleep": 0,
+      "home_hearth": 0.5,
+      "date": 0.03,
+      "desc": "Thick wool in the colours of autumn."
+    },
+    {
+      "id": "bookshelf",
+      "name": "Bookshelf",
+      "cost": 260,
+      "sleep": 0,
+      "home_hearth": 0.75,
+      "date": 0.05,
+      "desc": "Room for stories. Sarah has opinions about the order."
+    },
+    {
+      "id": "table",
+      "name": "Oak Dining Table",
+      "cost": 520,
+      "sleep": 0,
+      "home_hearth": 0.5,
+      "date": 0.12,
+      "desc": "For dinners that are not eaten standing up."
+    },
+    {
+      "id": "plants",
+      "name": "Window Garden",
+      "cost": 220,
+      "sleep": 3,
+      "home_hearth": 0.5,
+      "date": 0.04,
+      "desc": "Herbs, ferns and one stubborn lemon tree."
+    },
+    {
+      "id": "gramophone",
+      "name": "Gramophone",
+      "cost": 450,
+      "sleep": 0,
+      "home_hearth": 1.0,
+      "date": 0.1,
+      "desc": "Crackling waltzes for slow evenings."
+    },
+    {
+      "id": "bed",
+      "name": "Four-Poster Bed",
+      "cost": 900,
+      "sleep": 10,
+      "home_hearth": 0.5,
+      "date": 0.05,
+      "desc": "Feather mattress. Mornings will never be the same."
+    },
+    {
+      "id": "telescope",
+      "name": "Brass Telescope",
+      "cost": 640,
+      "sleep": 0,
+      "home_hearth": 1.0,
+      "date": 0.08,
+      "desc": "The stars from your own window."
+    }
+  ],
+  "gifts": [
+    {
+      "id": "wildflowers",
+      "name": "Wildflower Bouquet",
+      "cost": 6,
+      "desc": "Cornflowers, poppies and something blue you can't name."
+    },
+    {
+      "id": "honey_cakes",
+      "name": "Honey Cakes",
+      "cost": 8,
+      "desc": "Still warm, wrapped in waxed paper."
+    },
+    {
+      "id": "chamomile",
+      "name": "Chamomile Tea Tin",
+      "cost": 10,
+      "desc": "For long nights and quiet ones."
+    },
+    {
+      "id": "poetry",
+      "name": "Book of Poems",
+      "cost": 16,
+      "desc": "Valley poets. Someone has pressed a violet in chapter four."
+    },
+    {
+      "id": "ledger",
+      "name": "Leather Ledger",
+      "cost": 18,
+      "desc": "Good paper, ruled columns, a ribbon marker."
+    },
+    {
+      "id": "star_chart",
+      "name": "Star Chart",
+      "cost": 22,
+      "desc": "The constellations of the Oakhaven sky, hand-inked."
+    },
+    {
+      "id": "plum_wine",
+      "name": "Plum Wine",
+      "cost": 25,
+      "desc": "A dusty bottle from the cellar of the Copper Kettle."
+    },
+    {
+      "id": "paints",
+      "name": "Pigment Set",
+      "cost": 30,
+      "desc": "Twelve colours ground from valley stone. Expensive and beautiful."
+    },
+    {
+      "id": "compass",
+      "name": "Brass Compass",
+      "cost": 34,
+      "desc": "Points north. Points home, if you let it."
+    },
+    {
+      "id": "hairpin",
+      "name": "Silver Hairpin",
+      "cost": 42,
+      "desc": "A tiny silver leaf with a dewdrop of glass."
+    }
+  ],
+  "loans": {
+    "daily_interest": 0.003,
+    "lender": "Oakhaven Savings & Loan"
+  },
+  "staff": {
+    "first_names": [
+      "Alex",
+      "Jordan",
+      "Taylor",
+      "Morgan",
+      "Rowan",
+      "Ezra",
+      "Wren",
+      "Pip",
+      "Hollis",
+      "Juno",
+      "Bram",
+      "Tamsin",
+      "Oren",
+      "Ivy",
+      "Corin",
+      "Maddox",
+      "Nell",
+      "Sorrel",
+      "Ash",
+      "Linnea"
+    ],
+    "traits": {
+      "Steady": {
+        "desc": "Never late, never flashy.",
+        "reliability": 0.08
+      },
+      "Chatterbox": {
+        "desc": "Customers love them. Orders take longer.",
+        "tips": 0.06,
+        "throughput": -0.1
+      },
+      "Perfectionist": {
+        "desc": "Every bowl is a portrait. Slower, but people notice.",
+        "quality": 0.06,
+        "throughput": -0.08
+      },
+      "Quick Hands": {
+        "desc": "Fast, and knows it.",
+        "throughput": 0.15
+      },
+      "Night Owl": {
+        "desc": "Gets better as the night goes on.",
+        "evening_throughput": 0.2
+      },
+      "Kind Soul": {
+        "desc": "Remembers names. Remembers birthdays.",
+        "rep": 0.04
+      },
+      "Restless": {
+        "desc": "Talented, but always looking at the door.",
+        "morale_drift": -1.0
+      },
+      "Old Hand": {
+        "desc": "Has worked every kitchen in the valley.",
+        "skill_floor": 0.6
+      }
+    },
+    "wage_base": 18.0,
+    "wage_per_skill": 70.0,
+    "candidates_per_week": 3
+  },
+  "relationships": {
+    "talk_minutes": 30,
+    "drink_cost": 8.0,
+    "drink_minutes": 30,
+    "gift_minutes": 10,
+    "repeat_talk_factor": 0.3,
+    "neglect_days": 4,
+    "neglect_decay": 0.8,
+    "partner_neglect_decay": 1.6,
+    "stage_thresholds": {
+      "Acquaintance": 12,
+      "Friend": 28,
+      "Close": 42
+    },
+    "date_affection_required": 45,
+    "partner_affection_required": 62,
+    "engage_affection_required": 78,
+    "ring_cost": 1200.0,
+    "wedding_cost": 600.0,
+    "two_timing_catch_chance": 0.12,
+    "court_pardon_fee": 500.0,
+    "alimony_minimum": 1500.0,
+    "alimony_fraction": 0.5,
+    "daily_fatigue": 8.0,
+    "tone_scale": 0.7
+  },
+  "hearth": {
+    "lonely_day": -1.5,
+    "overwork_10h": -3.0,
+    "overwork_12h": -6.0,
+    "day_off": 6.0,
+    "social_cap_per_day": 6.0,
+    "broken_promise": -6.0,
+    "kept_promise": 3.0,
+    "stargazing": 4.0,
+    "hoarding_cash": 3500.0,
+    "hoarding_penalty": -1.5,
+    "pot_warmth_min": 0.55,
+    "pot_warmth_max": 1.25,
+    "baseline_decay": 1.5,
+    "decay_per_hearth": 30.0
+  },
+  "rival": {
+    "arrival_tier": 4,
+    "fallback_tier": 3,
+    "fallback_day": 58,
+    "earliest_day": 30,
+    "move_interval": [
+      4,
+      6
+    ],
+    "cookoff_after_days": 24,
+    "moves": {
+      "Advertising Blitz": {
+        "weight": 30,
+        "days": 4,
+        "appeal": -0.15,
+        "counter_cost": 45.0,
+        "text": "Bistro Gourmet posters cover every wall in Oakhaven. 'Real cooking. Real chefs.'"
+      },
+      "Grand Renovation": {
+        "weight": 20,
+        "days": 0,
+        "appeal": -0.08,
+        "counter_cost": 400.0,
+        "text": "Sebastian has gilded the Bistro's facade. Yours looks tired by comparison."
+      },
+      "Harpist": {
+        "weight": 20,
+        "days": 5,
+        "rep_drift": -0.6,
+        "text": "A harpist plays at the Bistro every night. Oakhaven's expectations climb."
+      },
+      "Price War": {
+        "weight": 20,
+        "days": 5,
+        "fair_price_shift": -0.12,
+        "text": "Bistro Gourmet slashes prices for the week. Your menu suddenly looks expensive."
+      },
+      "Poaching Letter": {
+        "weight": 10,
+        "days": 0,
+        "event": "rival_poach",
+        "text": "Sebastian has been seen buying drinks for your staff."
+      }
+    }
+  },
+  "events": {
+    "service_moment_chance": 0.11,
+    "morning_event_chance": 0.32,
+    "night_mishap_chance": 0.08
+  },
+  "endings": {
+    "quiet_life_hearth": 70,
+    "quiet_life_rep": 60,
+    "tycoon_hearth": 55,
+    "tycoon_rep": 75,
+    "full_table_hearth": 75,
+    "full_table_friends": 3,
+    "profit_streak_days": 7
+  }
+}
